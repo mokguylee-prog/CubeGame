@@ -175,7 +175,7 @@ All presets close auxiliary faces/color picking, stop idle rotation, save the vi
 
 ### 5.3 Front Face Detection
 
-`CubeRenderer.GetFrontFaceName()` transforms all six fixed-face normals and returns the face with the smallest view-space Z (most directly facing the camera). The names remain fixed model directions: the green-front preset can therefore display Right when green occupies R.
+`CubeRenderer.GetFrontFaceName()` transforms all six model-face normals and selects the face with the smallest view-space Z (most directly facing the camera). It maps that face through the selected `NotationFrame`, so the green-front preset displays Front even when green occupies model R.
 
 ## 6. AI Solver
 
@@ -197,9 +197,9 @@ Local mode exposes three controls: **풀기** computes and independently verifie
 
 Playback retains an immutable move array and committed cursor for model, LBL, manual, and history sequences. **Previous / Next** queue single-quarter-turn commands; they stop automatic playback after the current animation commits, then animate the requested inverse/forward turn. Completion retains the array for backward navigation. Every commit updates the cursor and state fingerprint. Ordinary backward navigation consumes the preceding forward history entry, while backward navigation through an inverse-history sequence restores that original entry. The full notation never changes during navigation. `TokenSpans` maps quarter-turn indices onto original character ranges, so both halves of `R2` highlight the same token. The read-only solution TextBox uses persistent bright yellow selection with black foreground, including while unfocused or paused, and moves its caret to keep the current token visible.
 
-**Green-front notation reference:** `CubeNotationFrame` is an immutable signed orthogonal transform with reference X=red-center normal, Y=white-center normal, Z=negative green-center normal. A transformed axis sign changes both layer coordinate and turn direction. This conjugates all 3×3/4×4/5×5 outer/inner moves, including M/E/S and inverse half-turns, without changing verified internal playback. The **녹색 정면 기준** checkbox applies it to fixed layer buttons, displayed/copied solutions, inverse conversion of direct input, and displayed state codes. In the default GUI frame, model F/R/B/L become reference L/F/R/B. Camera presets remain independent.
+**View-linked notation reference:** `CubeNotationFrame` is an immutable signed orthogonal transform with reference X=red-center normal, Y=white-center normal, Z=negative green-center normal. A transformed axis sign changes both layer coordinate and turn direction. This conjugates all 3×3/4×4/5×5 outer/inner moves, including M/E/S and inverse half-turns, without changing verified internal playback. `CubeNotationReference.TryApplyViewPreset` applies camera and notation together: Reference selects identity (white U/orange F/green R), GreenFront and GreenRed select the current white U/green F/red R frame. There is no checkbox. HUD reference colors, layer title/actions, displayed/copied solutions, inverse conversion of direct input, state codes and face labels all follow that selection. In the default GUI frame, model F/R/B/L become reference L/F/R/B. Failed center-frame detection changes neither camera nor notation.
 
-`SolveController.SolutionReferenceFrame` captures the source holding frame before model/LBL/history/manual playback; a selected reference is passed explicitly and retained through center-moving turns. Changing the checkbox while idle preserves prepared moves and converts valid existing input to preserve its physical meaning. The checkbox is disabled during calculation, turns, scrambling and color picking. The panel caches translated notation by raw source text, size and immutable frame; token spans are rebuilt only when these change, preserving quarter-turn highlights and inverse-half-turn direction. Frame validation rejects reflections and invalid axes. Tests compare physical results for every axis/layer/direction in all 24 proper holding frames and execute translated full LBL solutions on independent green-front cubes for all three sizes.
+`SolveController.SolutionReferenceFrame` records the source holding frame before model/LBL/history/manual playback. An explicit view-preset selection may choose a fresh current-center frame even during playback; the verified model moves, cursor and history remain unchanged. Between selections, the chosen frame stays fixed through center-moving turns. Valid direct input is translated through the previous model frame to retain its physical meaning. The panel caches translated notation by raw source text, size and immutable frame; token spans rebuild only when these change, preserving quarter-turn highlights and inverse-half-turn direction. Frame validation rejects reflections and invalid axes. Tests compare physical results in all 24 proper holding frames, execute translated full LBL solutions for all three sizes, switch view references through center-moving playback and verify native view buttons and copied/highlighted notation without a checkbox.
 
 ### Scramble controls and help
 
@@ -264,14 +264,14 @@ dotnet run --project CubeGame.Avalonia
 | Right-button drag in cube viewport | Rotate camera with pointer capture; release to stop |
 | Mouse wheel in cube viewport | Zoom in/out; current percentage shown below the cube |
 | 3×3 / 4×4 / 5×5 buttons | Select size when idle; startup defaults to 3×3 |
-| Layer buttons | Fixed-face individual turns; left click normally, right click or Shift+left click for the inverse; a right+left chord fires only once on right press |
+| Layer buttons | Turns in the selected view reference; left click normally, right click or Shift+left click for the inverse; a right+left chord fires only once on right press |
 | U / I / O | Top / Middle / Bottom layer (Y-axis, resolved to screen-aligned axis) |
 | J / K / L | Left / Center / Right layer (X-axis, resolved to screen-aligned axis) |
 | Shift + layer key | Reverse rotation direction |
 | T | Toggle auto-rotation |
-| 시점 초기화 | Reset only the viewing angle; keep facelets, zoom, prepared playback, and move history |
-| 녹색 정면 | Green center face directly ahead; white above; view only |
-| 녹색 왼쪽 · 빨강 오른쪽 | Green left/red right/white above; view only |
+| 시점 초기화 | Restore the reference angle and orange F/green R notation; retain cube, zoom, playback cursor and history |
+| 녹색 정면 | Green directly ahead/white above; select green F/red R notation automatically |
+| 녹색 왼쪽 · 빨강 오른쪽 | Green left/red right/white above; select green F/red R notation automatically |
 | H | Open LBL / CFOP / reduction help |
 | Escape | Exit |
 | Mouse click | Native view presets and active HUD controls respond |

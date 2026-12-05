@@ -35,7 +35,7 @@ public sealed class LayerControlPanel : ThemeVariantScope
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         _title = new TextBlock
         {
-            Text = "층 회전 · 고정면 기준", Foreground = Brushes.White, FontSize = 12,
+            Text = "층 회전 · 주황 정면 기준", Foreground = Brushes.White, FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center,
         };
         header.Children.Add(_title);
@@ -60,7 +60,7 @@ public sealed class LayerControlPanel : ThemeVariantScope
     public void SetNotationReference(CubeNotationFrame frame, bool greenFront)
     {
         _frame = frame;
-        _title.Text = greenFront ? "층 회전 · 녹색 정면 기준" : "층 회전 · 고정면 기준";
+        _title.Text = greenFront ? "층 회전 · 녹색 정면 기준" : "층 회전 · 주황 정면 기준";
     }
 
     public void Refresh(int size, bool busy)

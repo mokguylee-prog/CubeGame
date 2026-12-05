@@ -120,7 +120,7 @@ public partial class MainWindow : Window
         grid.Children.Add(_zoomLabel);
         grid.Children.Add(CreateSolutionButtons());
         _solverPanel = new CubeSolvePanel(_solver, _modelSetup, AiSolve, ProcessSolution, StopWork,
-            CopyToClipboardAsync, CopySolutionToClipboardAsync, ChangeNotationReference);
+            CopyToClipboardAsync, CopySolutionToClipboardAsync);
         _ = _modelSetup.CheckAsync();
         _solverPanel.UpdateStateCode(CubeStateCodec.Describe(_cube));
         grid.Children.Add(_solverPanel);
@@ -247,11 +247,16 @@ public partial class MainWindow : Window
     private void ApplyViewPreset(CubeViewPreset preset)
     {
         _cubeView.CloseColorPicker();
-        if (!_renderer.TrySetViewPreset(preset, _cube))
+        var previous = _notationReference.ActiveFrame;
+        if (!_notationReference.TryApplyViewPreset(preset, _cube, _renderer))
         {
             _solver.ReportStatus("센터색이 섞여 있어 녹색·빨강 기준 시점을 정할 수 없습니다. 시점 초기화 또는 마우스 드래그를 사용하세요.");
             return;
         }
+        // Preserve the physical meaning of an already entered/copied sequence in the new view reference.
+        if (_solutionBox is not null && previous.TryModelNotation(_solutionBox.Text ?? "", _cube.Size, out var model, out _))
+            _solutionBox.Text = _notationReference.ActiveFrame.DisplayNotation(model, _cube.Size);
+        SyncNotationReference();
         if (_game.AutoRotate) _game.ToggleAutoRotate();
         _cubeView.Focus();
         SaveCubeState();
@@ -508,24 +513,6 @@ public partial class MainWindow : Window
         CubeStateStore.Save(_cube, _renderer, colorInput: _colorInput, notationReference: _notationReference);
     }
 
-    private void ChangeNotationReference(bool enabled)
-    {
-        var previous = _notationReference.ActiveFrame;
-        if (_solver.IsRunning || _scrambling || _turn is not null || _cubeView.IsColorPickerOpen)
-        { SyncNotationReference(); return; }
-        if (!_notationReference.SetEnabled(enabled, _cube, _solver.SolutionReferenceFrame))
-        {
-            _solver.ReportStatus("센터색이 섞여 기준을 정할 수 없습니다. 센터 정렬 후 녹색 정면 기준을 선택하세요.");
-            SyncNotationReference();
-            return;
-        }
-        // Preserve the meaning of an already entered/copied sequence when changing its notation.
-        if (_solutionBox is not null && previous.TryModelNotation(_solutionBox.Text ?? "", _cube.Size, out var model, out _))
-            _solutionBox.Text = _notationReference.ActiveFrame.DisplayNotation(model, _cube.Size);
-        SyncNotationReference();
-        SaveCubeState();
-    }
-
     private void SyncNotationReference()
     {
         var frame = _notationReference.ActiveFrame;
@@ -535,7 +522,7 @@ public partial class MainWindow : Window
         if (_solutionBox is not null)
             ToolTip.SetTip(_solutionBox, _notationReference.Enabled
                 ? "흰색 위(U) · 녹색 앞(F) · 빨강 오른쪽(R) 기준으로 수순을 입력하세요."
-                : "층 회전 버튼과 같은 고정면 기준으로 수순을 입력하세요.");
+                : "흰색 위(U) · 주황 앞(F) · 녹색 오른쪽(R) 기준으로 수순을 입력하세요.");
         UpdateDisplayedState();
     }
 

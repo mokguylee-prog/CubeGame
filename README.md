@@ -113,13 +113,13 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 | `J` `K` `L`   | Left / Center / Right layer|
 | `Shift`+layer | Reverse direction          |
 | `T`           | Toggle auto-rotation       |
-| 시점 초기화 | Restore the reference viewing angle, keeping colors, zoom, solution, and move history; stops auto-rotation |
-| 녹색 정면 | Look directly at the green center face with white above; preserve colors and zoom |
-| 녹색 왼쪽 · 빨강 오른쪽 | Show green on the left, red on the right and white above; preserve colors and zoom |
+| 시점 초기화 | Restore the reference angle and orange F/green R notation; preserve cube, zoom and solution progress |
+| 녹색 정면 | Green directly ahead/white above; automatically select green F/red R notation |
+| 녹색 왼쪽 · 빨강 오른쪽 | Green left/red right/white above; automatically select green F/red R notation |
 | `H`           | Open LBL / CFOP / reduction help |
 | `Escape`      | Exit                       |
 
-**Reset cube** matches the user's physical cube: white up (U), yellow down (D), orange front (F, the visible left-hand face), green right (R), blue left (L), and red back (B). The reset angle shows the upper, front, and right faces at 100% zoom and turns idle auto-rotation off. Older saves using yellow U/red F/green R are turned as a whole into the new reference on first load, retaining the arrangement, confirmed inputs and zoom. Hold the real cube in the same orientation before following a solution. `U/F/R` refer to fixed face positions, rather than permanently named colors. Viewing from another angle does not rename those faces. Any whole-cube orientation turns required by LBL are included in its displayed sequence.
+**Reset cube** matches the user's physical cube: white up, yellow down, orange on the visible left-hand face and green on the visible right-hand face. The reset angle shows the upper, front, and right faces at 100% zoom and turns idle auto-rotation off. Older saves using yellow U/red F/green R are turned as a whole into this reference on first load, retaining the arrangement, confirmed inputs and zoom. Hold the real cube according to **기본 방향** at the upper left before following a solution. `U/F/R` use the reference selected by the view-preset buttons. Free mouse/arrow-key viewing retains that reference. Any whole-cube orientation turns required by LBL are included in its displayed sequence.
 
 왼쪽 조작부는 **큐브 크기 선택 → 큐브 섞기 → 보기 변경 → 자동 회전·큐브 초기화 → 층 회전** 순서로 배치됩니다.
 
@@ -127,9 +127,9 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 
 큐브 위의 U·L·F 시계방향 안내 레이블은 제거했습니다. 층 회전은 왼쪽의 버튼으로 조작합니다.
 
-풀이 패널의 **녹색 정면 기준** 체크박스를 켜면 **흰색 U · 녹색 F · 빨강 R**을 기준으로 사용합니다. 층 회전 버튼, 현재 상태 코드, 해법 표시·복사, 직접 입력이 모두 이 기준을 따릅니다. 예를 들어 기본 배치에서 계산된 `R U R'`은 녹색 기준에서 `F U F'`로 표시됩니다. 실물 큐브도 흰색을 위·녹색을 앞에 두고 표시된 수순을 진행하세요. 안쪽 층, 역회전, 180도 회전도 변환하며 재생 중 센터가 움직여도 수순 시작 기준을 유지합니다. 체크를 해제하면 기존 고정면 기준을 사용합니다. 준비된 수순과 큐브 색상은 유지하고, 입력창에 이미 있는 유효한 수순도 같은 회전을 뜻하도록 변환합니다. 계산·회전 중에는 기준 변경을 잠시 막으며, 선택한 기준은 큐브 상태와 함께 저장됩니다. 센터색이 섞여 새 기준을 판별할 수 없는 경우에는 센터 정렬 후 선택합니다.
+보기 버튼이 회전 기준도 자동으로 선택합니다. **시점 초기화**는 **흰색 U · 주황 F · 녹색 R**, **녹색 정면 / 녹색 왼쪽 · 빨강 오른쪽**은 **흰색 U · 녹색 F · 빨강 R**을 적용합니다. 별도 체크박스는 없습니다. 좌상단 **기본 방향**, 층 회전 제목과 동작, 현재 상태 코드, 해법 표시·복사, 직접 입력, 숨은 면 레이블이 모두 선택한 기준을 따릅니다. 예를 들어 주황 정면 기준의 `R U R'`은 녹색 기준에서 `F U F'`로 표시됩니다. 안쪽 층, 역회전, 180도 회전도 변환합니다. 준비된 수순·진행 위치·큐브 색상을 유지하고, 입력창의 유효한 수순도 같은 회전을 뜻하도록 변환합니다. 재생 중에도 보기 버튼으로 기준을 바꿀 수 있으며, 기준은 다음 보기 선택까지 유지됩니다. 선택한 기준은 큐브 상태와 함께 저장됩니다. 센터색이 섞여 녹색 기준을 판별할 수 없으면 기존 보기·기준을 유지합니다.
 
-**안 보이는 면 펼쳐 보기:** 현재 시점에서 숨은 세 면에 맞춰 버튼 이름과 대상이 바뀝니다. 고정면 기준에서는 오른쪽 면이 보이면 **왼쪽 버튼은 왼쪽 면 L, 오른쪽 버튼은 뒷면 B**를 엽니다. 왼쪽 면이 보이면 **왼쪽 버튼은 뒷면 B, 오른쪽 버튼은 오른쪽 면 R**을 엽니다. 위·아래 버튼도 안 보이는 반대쪽 면만 표시합니다. **녹색 정면 기준**을 켜면 면 버튼·펼친 면 제목·현재 정면 표시도 해법과 같은 기준으로 바뀝니다. 예를 들어 기본 배치의 뒷면 B는 녹색 기준에서 오른쪽 R로 표시됩니다. 표시 이름이 바뀌어도 같은 실제 면을 엽니다.
+**안 보이는 면 펼쳐 보기:** 현재 시점에서 숨은 세 면에 맞춰 버튼 이름과 대상이 바뀝니다. 주황 정면 기준에서는 오른쪽 면이 보이면 **왼쪽 버튼은 왼쪽 면 L, 오른쪽 버튼은 뒷면 B**를 엽니다. 왼쪽 면이 보이면 **왼쪽 버튼은 뒷면 B, 오른쪽 버튼은 오른쪽 면 R**을 엽니다. 위·아래 버튼도 안 보이는 반대쪽 면만 표시합니다. 녹색 보기 버튼을 누르면 면 버튼·펼친 면 제목·현재 정면 표시도 해법과 같은 녹색 정면 기준으로 바뀝니다. 예를 들어 기본 배치의 뒷면 B는 녹색 기준에서 오른쪽 R로 표시됩니다. 표시 이름이 바뀌어도 같은 실제 면을 엽니다.
 
 면은 큐브의 공유 모서리에 붙어서 문처럼 바깥으로 열리며, 인접한 면에서 약 45도 꺾여 보입니다. **시점 초기화**에서 뒷면 B를 열면 큐브의 오른쪽 뒤 모서리가 경첩이 됩니다. 좌우·위아래의 다른 숨은 면도 해당 모서리에 연결되어 열립니다. 본체와 펼친 면을 함께 배치하므로 확대·축소 중에도 연결이 유지됩니다. 펼친 칸을 클릭하면 본체와 같은 색상 선택창이 열리고 같은 실제 조각을 수정합니다. 칸의 방향도 실제 면이 모서리를 중심으로 회전한 방향을 따르며, 가운데 칸은 고정됩니다.
 

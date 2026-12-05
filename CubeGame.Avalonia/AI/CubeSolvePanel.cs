@@ -23,12 +23,11 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     private readonly RadioButton _localMode;
     private readonly RadioButton _lblMode;
     private readonly RadioButton _historyMode;
-    private readonly CheckBox _greenFront;
+    private bool _greenFront;
     private CubeNotationFrame _notationFrame = CubeNotationFrame.Identity;
     private CubeNotationFrame? _renderedFrame;
     private string? _renderedNotation;
     private int _renderedSize;
-    private bool _syncingReference;
     private readonly Button _solve;
     private readonly Button _process;
     private readonly Button _stop;
@@ -51,7 +50,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     private int _highlightedTurn = int.MinValue;
 
     public CubeSolvePanel(SolveController solver, LocalModelSetup setup, Action solve, Action process, Action stop,
-        Func<string, Task<bool>> copy, Func<string, Task<bool>> copySolution, Action<bool>? changeReference = null)
+        Func<string, Task<bool>> copy, Func<string, Task<bool>> copySolution)
     {
         _solver = solver;
         _setup = setup;
@@ -103,16 +102,6 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         modes.Children.Add(_lblMode);
         modes.Children.Add(_historyMode);
         controls.Children.Add(modes);
-        _greenFront = new CheckBox
-        {
-            Content = "녹색 정면 기준", Foreground = Brushes.White, FontSize = 13, MinHeight = 28,
-        };
-        ToolTip.SetTip(_greenFront, "흰색 위(U) · 녹색 앞(F) · 빨강 오른쪽(R)\n층 회전 버튼, 해법 표시·복사, 직접 입력에 같은 기준을 적용합니다.\n해법은 수순 시작 시점의 기준으로 끝까지 표시합니다.");
-        _greenFront.IsCheckedChanged += (_, _) =>
-        {
-            if (!_syncingReference) changeReference?.Invoke(_greenFront.IsChecked == true);
-        };
-        controls.Children.Add(_greenFront);
 
         // 모델은 저장소에 없으므로(.ai-models는 git 제외) 없으면 여기서 받습니다.
         _setupText = Label("", 12);
@@ -241,9 +230,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     public void SetNotationReference(CubeNotationFrame frame, bool greenFront)
     {
         _notationFrame = frame;
-        _syncingReference = true;
-        _greenFront.IsChecked = greenFront;
-        _syncingReference = false;
+        _greenFront = greenFront;
         Refresh();
     }
 
@@ -271,7 +258,6 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         }
         bool idle = !_solver.IsRunning && !_scrambling && !_turning;
         _localMode.IsEnabled = _lblMode.IsEnabled = _historyMode.IsEnabled = idle;
-        _greenFront.IsEnabled = idle;
         _solve.IsEnabled = idle && (_solver.UseHistoryMode || _solver.UseLblMode || _setup.IsReady);
         RefreshSetup();
         _process.IsEnabled = idle && _solver.CanProcess;
@@ -302,7 +288,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         if (_solutionTitle.Text != title) _solutionTitle.Text = title;
         string note = _solver.IsHistorySolution ? "기록을 줄이지 않고 순서·방향을 반대로"
             : "풀이 시작 시점의 전체 수순";
-        note += _greenFront.IsChecked == true ? "\n흰색 U · 녹색 F · 빨강 R (시작 기준)" : "\n고정면 기준";
+        note += _greenFront ? "\n흰색 U · 녹색 F · 빨강 R (보기 기준)" : "\n흰색 U · 주황 F · 녹색 R (보기 기준)";
         if (_solutionNote.Text != note) _solutionNote.Text = note;
         CopyLabel(_copyState, _stateCopiedUntil);
         CopyLabel(_copySolution, _solutionCopiedUntil);

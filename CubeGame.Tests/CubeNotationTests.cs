@@ -10,6 +10,95 @@ public class CubeNotationTests
 {
     [Theory]
     [InlineData(3)] [InlineData(4)] [InlineData(5)]
+    public void View_selection_applies_the_matching_holding_frame_and_preserves_cube_and_zoom(int size)
+    {
+        foreach (var axis in Enum.GetValues<LayerAxis>())
+        {
+            var cube = new CubeNxN(size); CubeColorScheme.ResetForPlay(cube);
+            foreach (int layer in cube.Layers) cube.RotateLayer(axis, layer, true);
+            var renderer = new CubeRenderer(); renderer.ZoomByWheel(4);
+            var reference = new CubeNotationReference();
+            string original = CubeStateCodec.Fingerprint(cube); float zoom = renderer.Zoom;
+            foreach (var preset in new[] { CubeViewPreset.GreenFront, CubeViewPreset.GreenRed, CubeViewPreset.Reference })
+            {
+                Assert.True(reference.TryApplyViewPreset(preset, cube, renderer));
+                Assert.Equal(preset != CubeViewPreset.Reference, reference.Enabled);
+                Assert.Same(reference.ActiveFrame, renderer.NotationFrame);
+                if (reference.Enabled)
+                {
+                    var colors = CubeStateCodec.CaptureFaces(reference.ActiveFrame.Reorient(cube));
+                    Assert.All(colors["F"], c => Assert.Equal('G', c));
+                    Assert.All(colors["R"], c => Assert.Equal('R', c));
+                    Assert.All(colors["U"], c => Assert.Equal('W', c));
+                    Assert.Equal("Front", renderer.GetFrontFaceName());
+                }
+                else Assert.Same(CubeNotationFrame.Identity, renderer.NotationFrame);
+                Assert.Equal(original, CubeStateCodec.Fingerprint(cube));
+                Assert.Equal(zoom, renderer.Zoom);
+            }
+        }
+    }
+
+    [Fact]
+    public void Unresolved_green_view_preserves_the_previous_view_and_reference_atomically()
+    {
+        var cube = new CubeNxN(4); CubeColorScheme.ResetForPlay(cube);
+        var renderer = new CubeRenderer(); var reference = new CubeNotationReference();
+        Assert.True(reference.TryApplyViewPreset(CubeViewPreset.GreenFront, cube, renderer));
+        var frame = reference.ActiveFrame; var view = renderer.CaptureView();
+        cube.RotateLayer(LayerAxis.X, cube.Layers[1], true);
+        string colors = CubeStateCodec.Fingerprint(cube);
+        Assert.False(reference.TryApplyViewPreset(CubeViewPreset.GreenRed, cube, renderer));
+        Assert.Same(frame, reference.ActiveFrame); Assert.Same(frame, renderer.NotationFrame);
+        Assert.Equal(view.Xz, renderer.CaptureView().Xz); Assert.Equal(view.Yz, renderer.CaptureView().Yz);
+        Assert.Equal(colors, CubeStateCodec.Fingerprint(cube));
+        Assert.True(reference.TryApplyViewPreset(CubeViewPreset.Reference, cube, renderer));
+        Assert.Same(CubeNotationFrame.Identity, reference.ActiveFrame);
+        Assert.Equal(colors, CubeStateCodec.Fingerprint(cube));
+    }
+
+    [Theory]
+    [InlineData(3)] [InlineData(4)] [InlineData(5)]
+    public void View_changes_during_playback_keep_raw_moves_and_cursor_and_follow_current_green_centers(int size)
+    {
+        var cube = new CubeNxN(size); CubeColorScheme.ResetForPlay(cube);
+        var renderer = new CubeRenderer(); var reference = new CubeNotationReference();
+        var solver = new SolveController(); solver.SetCubeSize(size);
+        string notation = size == 4 ? "R2' F' U2 L" : "M R2' F' E U2 S";
+        solver.QueueFromNotation(notation, cube);
+        int index = 0;
+        while (solver.HasPending)
+        {
+            var preset = (CubeViewPreset)(index % 3);
+            int position = solver.PlaybackPosition;
+            Assert.True(reference.TryApplyViewPreset(preset, cube, renderer));
+            Assert.Equal(position, solver.PlaybackPosition);
+            Assert.True(solver.IsRunning);
+            if (reference.Enabled)
+            {
+                var colors = CubeStateCodec.CaptureFaces(reference.ActiveFrame.Reorient(cube));
+                int center = size / 2 * size + size / 2;
+                Assert.Equal('G', colors["F"][center]); Assert.Equal('W', colors["U"][center]);
+                Assert.Equal("Front", renderer.GetFrontFaceName());
+            }
+            var physical = reference.ActiveFrame.Reorient(cube);
+            Assert.True(solver.TryDequeueNext(out var axis, out int layer, out bool clockwise));
+            var move = reference.ActiveFrame.ToDisplay(new RubikNotation.Move(axis, layer, clockwise));
+            physical.RotateLayer(move.Axis, move.Layer, move.Clockwise);
+            cube.RotateLayer(axis, layer, clockwise);
+            solver.RecordMove(axis, layer, clockwise, fromSolver: true);
+            solver.NotifyPlaybackTurnCommitted(cube);
+            Assert.Equal(CubeStateCodec.Fingerprint(physical), CubeStateCodec.Fingerprint(reference.ActiveFrame.Reorient(cube)));
+            Assert.Equal(notation, solver.SolutionNotation);
+            Assert.True(reference.ActiveFrame.TryModelNotation(reference.ActiveFrame.DisplayNotation(notation, size), size, out var input, out _));
+            Assert.Equal(RubikNotation.Parse(notation, size), RubikNotation.Parse(input, size));
+            index++;
+        }
+        Assert.Equal(solver.SolutionTurnCount, index);
+    }
+
+    [Theory]
+    [InlineData(3)] [InlineData(4)] [InlineData(5)]
     public void All_slices_and_directions_match_physical_rotations_in_all_24_holding_frames(int size)
     {
         var orientations = new Queue<CubeNxN>();

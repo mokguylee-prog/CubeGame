@@ -8,7 +8,7 @@ using CubeGame.Avalonia.Render;
 
 namespace CubeGame.Avalonia.UI;
 
-/// <summary>Three view-only presets in the 보기 변경 group.</summary>
+/// <summary>Three presets select the view and notation reference in the 보기 변경 group.</summary>
 public sealed class ViewPresetPanel : Border
 {
     public ViewPresetPanel(Action<CubeViewPreset> choose)
@@ -50,7 +50,10 @@ public sealed class ViewPresetPanel : Border
                 CornerRadius = new CornerRadius(6),
             };
             AutomationProperties.SetName(button, label);
-            ToolTip.SetTip(button, "보는 각도만 변경합니다. 색상·입력 조건·배율·해법·회전 기록을 유지하고 자동 회전을 멈춥니다.");
+            ToolTip.SetTip(button, (preset == CubeViewPreset.Reference
+                ? "흰색 위(U) · 주황 앞(F) · 녹색 오른쪽(R) 기준으로 보기와 회전 표기를 맞춥니다."
+                : "흰색 위(U) · 녹색 앞(F) · 빨강 오른쪽(R) 기준으로 보기와 회전 표기를 맞춥니다.") +
+                "\n색상·입력 조건·배율·해법 진행·회전 기록을 유지하고 자동 회전을 멈춥니다.");
             button.Click += (_, _) => choose(preset);
             Grid.SetColumn(button, column); Grid.SetColumnSpan(button, span); Grid.SetRow(button, row);
             layout.Children.Add(button);

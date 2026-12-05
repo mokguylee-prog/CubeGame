@@ -59,18 +59,22 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
     }, CancellationToken.None);
 
     [Fact]
-    public Task Green_checkbox_translates_visible_and_copied_solution_and_keeps_yellow_half_turn_highlights() => session.Session.Dispatch(() =>
+    public Task View_buttons_translate_visible_and_copied_solution_and_keep_yellow_half_turn_highlights() => session.Session.Dispatch(() =>
     {
         var cube = new CubeNxN(); CubeColorScheme.ResetForPlay(cube);
         var solver = new SolveController(); solver.QueueFromNotation("R2' M F'", cube); solver.StopSolving();
         var reference = new CubeNotationReference();
-        CubeSolvePanel? panel = null; string? copied = null;
-        panel = new CubeSolvePanel(solver, new LocalModelSetup(), () => { }, () => { }, () => { },
-            _ => Task.FromResult(true), text => { copied = text; return Task.FromResult(true); }, enabled =>
-            {
-                Assert.True(reference.SetEnabled(enabled, cube, solver.SolutionReferenceFrame));
-                panel!.SetNotationReference(reference.ActiveFrame, reference.Enabled);
-            });
+        string? copied = null;
+        var panel = new CubeSolvePanel(solver, new LocalModelSetup(), () => { }, () => { }, () => { },
+            _ => Task.FromResult(true), text => { copied = text; return Task.FromResult(true); });
+        var renderer = new CubeRenderer();
+        var views = new ViewPresetPanel(preset =>
+        {
+            Assert.True(reference.TryApplyViewPreset(preset, cube, renderer));
+            panel.SetNotationReference(reference.ActiveFrame, reference.Enabled);
+        });
+        void Select(CubeViewPreset preset) => views.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Tag, preset))
+            .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         panel.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left;
         panel.Margin = default;
         using var host = new TestHost(panel, 900);
@@ -78,9 +82,8 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
         try
         {
             window.UpdateLayout();
-            var checkbox = panel.GetVisualDescendants().OfType<CheckBox>().Single();
-            // Native pointer activation is checked in the running app; test the panel's change event here.
-            checkbox.IsChecked = true;
+            Assert.Empty(panel.GetVisualDescendants().OfType<CheckBox>());
+            Select(CubeViewPreset.GreenFront);
             Assert.True(reference.Enabled);
             var solution = panel.GetVisualDescendants().OfType<TextBox>().Single(t => t.Text == "F2' S' L'");
             var copyButtons = panel.GetVisualDescendants().OfType<Button>().Where(b => Equals(b.Content, "복사")).ToArray();
@@ -90,19 +93,22 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
             Assert.Equal("R2' M F'", solver.SolutionNotation);
             Assert.True(solver.RequestPlaybackStep(1, cube, reference.GreenFrame));
             Assert.True(solver.TryDequeueNext(out var axis, out int layer, out bool cw));
-            panel.Refresh(); Assert.False(checkbox.IsEnabled);
+            panel.Refresh();
             Assert.Equal("F2'", solution.SelectedText);
             Assert.Equal(global::Avalonia.Media.Brushes.Yellow, solution.SelectionBrush);
             cube.RotateLayer(axis, layer, cw); solver.NotifyPlaybackTurnCommitted(cube);
             Assert.True(solver.RequestPlaybackStep(1, cube, reference.GreenFrame));
             Assert.True(solver.TryDequeueNext(out _, out _, out _));
             panel.Refresh(); Assert.Equal("F2'", solution.SelectedText);
+            Select(CubeViewPreset.Reference);
+            Assert.Equal("R2'", solution.SelectedText);
+            Select(CubeViewPreset.GreenRed);
+            Assert.Equal("F2'", solution.SelectedText);
             solver.StopSolving();
             // Finish the in-flight turn, then switch notation without losing the prepared sequence.
             var second = RubikNotation.Parse("R'")[0]; cube.RotateLayer(second.Axis, second.Layer, second.Clockwise);
             solver.NotifyPlaybackTurnCommitted(cube); panel.Refresh();
-            Assert.True(checkbox.IsEnabled);
-            checkbox.IsChecked = false;
+            Select(CubeViewPreset.Reference);
             Assert.False(reference.Enabled); Assert.Equal(solver.SolutionNotation, solution.Text);
         }
         finally { window.Close(); }
@@ -115,7 +121,8 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
         var renderer = new CubeRenderer(); renderer.ZoomByWheel(3);
         string colors = CubeStateCodec.Fingerprint(cube); float zoom = renderer.Zoom;
         var chosen = new List<CubeViewPreset>();
-        var panel = new ViewPresetPanel(p => { Assert.True(renderer.TrySetViewPreset(p, cube)); chosen.Add(p); });
+        var reference = new CubeNotationReference();
+        var panel = new ViewPresetPanel(p => { Assert.True(reference.TryApplyViewPreset(p, cube, renderer)); chosen.Add(p); });
         var window = new Window { Width = 1160, Height = 900, Content = panel };
         if (Application.Current!.Styles.Count == 0) Application.Current.Styles.Add(new FluentTheme());
         window.Show();
@@ -130,6 +137,8 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
                 var point = ButtonCenter(button, window);
                 window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
                 Assert.Equal((CubeViewPreset)button.Tag!, chosen.Last());
+                Assert.Equal(chosen.Last() != CubeViewPreset.Reference, reference.Enabled);
+                Assert.Same(reference.ActiveFrame, renderer.NotationFrame);
                 Assert.Equal(colors, CubeStateCodec.Fingerprint(cube));
                 Assert.Equal(zoom, renderer.Zoom);
             }

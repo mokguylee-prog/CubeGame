@@ -18,7 +18,7 @@ public class Overlay
                      GameState state, string frontFace,
                      SolveController solver, bool showFrontFace = true, bool greenFront = false)
     {
-        DrawText(dc, greenFront ? "표기 기준: U 흰색 · F 초록 · R 빨강" : "기본 방향: U 흰색 · F 주황 · R 초록", new Typeface("Segoe UI"), 12,
+        DrawText(dc, ReferenceLabel(greenFront), new Typeface("Segoe UI"), 12,
             new SolidColorBrush(Colors.LightGray), 20, 18);
         DrawActionButtons(dc, state);
         if (showFrontFace) DrawFrontFace(dc, w, h, frontFace);
@@ -28,6 +28,10 @@ public class Overlay
 
         DrawSignature(dc, h);
     }
+
+    public static string ReferenceLabel(bool greenFront) => greenFront
+        ? "기본 방향: U 흰색 · F 녹색 · R 빨강"
+        : "기본 방향: U 흰색 · F 주황 · R 녹색";
 
     // ── 히트 테스트 ─────────────────────────────────────────────────────
     public static bool HitRotationButton(Point point)  => RotationButtonRect.Contains(point);

@@ -42,17 +42,18 @@ public class Overlay
     private static void DrawActionButtons(DrawingContext dc, GameState state)
     {
         DrawButton(dc, RotationButtonRect,
-            state.AutoRotate ? "Rotation: On" : "Rotation: Off", state.AutoRotate);
-        DrawButton(dc, CubeResetButtonRect, "Reset cube",   false);
+            state.AutoRotate ? "자동 회전: 켜짐" : "자동 회전: 꺼짐", state.AutoRotate);
+        DrawButton(dc, CubeResetButtonRect, "큐브 초기화",   false);
     }
 
     // ── 기타 HUD 요소 ───────────────────────────────────────────────────
     private static void DrawFrontFace(DrawingContext dc, int w, int h, string face)
     {
-        DrawText(dc, $"Front: {face}", new Typeface("Segoe UI"), 12,
+        string letter = face switch { "Front" => "F", "Back" => "B", "Left" => "L", "Right" => "R", "Top" => "U", "Bottom" => "D", _ => face };
+        DrawText(dc, $"현재 정면: {letter}", new Typeface("Segoe UI"), 12,
             new SolidColorBrush(Colors.LightGray),
             CubeRenderer.GetCubeCenterX(w) - 45,
-            CubeRenderer.GetCubeCenterY(h) + 132);
+            h - 64);
     }
 
     private static void DrawSignature(DrawingContext dc, int h)

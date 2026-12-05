@@ -10,6 +10,8 @@ public class Input
     public bool Down { get; private set; }
     public bool HelpPressed { get; private set; }
 
+    public void Reset() => Left = Right = Up = Down = HelpPressed = false;
+
     public void OnKeyDown(KeyEventArgs e)
     {
         switch (e.Key)

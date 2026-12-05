@@ -80,7 +80,7 @@ Interior (non-surface) faces are transparent.
 ### 4.1 View Basis
 
 `CubeRenderer` maintains three orthonormal basis vectors `(_viewX, _viewY, _viewZ)`.
-The default/reset basis applies X −0.60, Y +0.47, then Z −0.19 radians. The front remains dominant; its top edge slopes down to the right and its left edge leans right toward the bottom. GUI reset uses the physical holding reference: white U, yellow D, orange F, green R, blue L, red B. Reset applies a whole-cube negative Y quarter turn to the canonical model. A missing `ReferenceVersion` identifies legacy saves; if their center groups match yellow U/red F/green R, loading applies a whole-cube X half turn and rotates confirmed input coordinates with it, then resets the view angle while preserving zoom. New saves record `ReferenceVersion = 1`, preventing repeated migration. Mixed or other center frames remain unchanged. Reset restores 100% zoom and disables idle auto-rotation. LBL's orientation turns are included at the start of its displayed solution.
+The reference-view basis applies X −0.60, Y +0.47, then Z −0.19 radians. The front remains dominant; its top edge slopes down to the right and its left edge leans right toward the bottom. GUI model reset uses the physical holding reference: white U, yellow D, orange F, green R, blue L, red B, via a whole-cube negative Y quarter turn from the canonical model. The camera then reapplies the selected Reference/GreenFront/GreenRed view and notation, with 100% zoom and idle rotation off. A missing `ReferenceVersion` identifies legacy saves; if their centers match yellow U/red F/green R, loading applies a whole-cube X half turn and rotates confirmed inputs, preserving zoom. New saves record `ReferenceVersion = 1`, preventing repeated migration. Mixed or other center frames remain unchanged. LBL's orientation turns are included at the start of its displayed solution.
 
 ### 4.2 Projection
 
@@ -104,7 +104,7 @@ screenX = CenterX + Dot(world - Position, Right) * scale * perspective
 screenY = CenterY - Dot(world - Position, Up) * scale * perspective
 ```
 
-Camera up is `Cross(Forward, Right)`, so world +Y projects upward and face notation has the physical clockwise sense. `ViewState.ProjectionVersion = 1` identifies this convention. Older saved view bases reset to the new default while retaining zoom and all cube stickers. Screen-relative keyboard layer selection follows the corrected up direction; fixed-face buttons and solution notation continue to use the model's U/D/F/B/R/L coordinates.
+Camera up is `Cross(Forward, Right)`, so world +Y projects upward and face notation has the physical clockwise sense. `ViewState.ProjectionVersion = 1` identifies this convention. Older saved view bases reset to the new default while retaining zoom and all cube stickers. Screen-relative keyboard layer selection follows the corrected up direction; layer-button and solution notation are mapped through the selected holding frame to model U/D/F/B/R/L moves. Held keys are cleared on window deactivation or cube focus loss.
 
 ### 4.4 Animation
 
@@ -118,7 +118,7 @@ The `Angle` property returns `EaseInOut(progress) * π/2`.
 
 Right-button press in the central cube viewport captures the pointer. Pointer motion rotates the existing view basis by 0.008 radians per logical pixel: pitch is `-deltaY` and yaw is `-deltaX`. Vertical drag direction is inverted at the user's request. Facelets, prepared solutions, and move history are unchanged. Dragging stops idle auto-rotation. Release or capture loss ends the drag and saves the changed view. Right clicks on the drawn HUD do not invoke left-click actions.
 
-Mouse-wheel input in that viewport scales the projection by `1.12^deltaY`, clamped to 40–250%, without changing camera orientation or cube state. Native text panels retain their own scrolling. A footer shows the current percentage. Zoom is saved in `ViewState` per cube size, with writes delayed until 250 ms after the last wheel event. Older saves default to 100%; Reset cube resets zoom to 100%.
+Mouse-wheel input in that viewport scales the projection by `1.12^deltaY`, clamped to 40–250%, without changing camera orientation or cube state. Native text panels retain their own scrolling. A footer shows the current percentage. Zoom is saved in `ViewState` per cube size, with writes delayed until 250 ms after the last wheel event. Older saves default to 100%; 큐브 초기화 resets zoom to 100%.
 
 ### 4.6 Hidden-face inspection
 
@@ -234,6 +234,7 @@ Tests replay and check all seven boundaries for 360 random 3×3 states and 20 st
 - View basis angles (9 floats in `ViewState`)
 - Version 3 adds explicitly confirmed 3×3 facelets. Legacy files load with no input constraints; stale/invalid annotations are discarded without discarding the cube.
 - Optional `GreenNotationFrame` stores the enabled notation reference as nine signed integer basis entries, including its frozen axes after center-moving turns. Missing/invalid entries select the existing fixed reference without discarding cube data.
+- Optional `ViewPreset` records Reference/GreenFront/GreenRed separately from the saved dragged camera. Startup restores that camera without automatic rotation. Cube reset and size switching reapply the selected preset through the same notation frame; mixed even centers retain the saved known frame. Legacy green-frame saves without a preset retain their saved camera and use GreenRed when restoring a preset.
 - Saved on every completed layer turn and on app close. Startup loads the legacy `cube-state.json` for default size 3. Sizes 4 and 5 use `cube-state-4.json` and `cube-state-5.json` and load on selection. Version 1 files without a size remain compatible with 3×3.
 
 ## 8. Build & Run Requirements

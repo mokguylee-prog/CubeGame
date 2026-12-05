@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -11,6 +12,8 @@ namespace CubeGame.Avalonia.UI;
 /// <summary>Three presets select the view and notation reference in the 보기 변경 group.</summary>
 public sealed class ViewPresetPanel : Border
 {
+    private readonly Dictionary<CubeViewPreset, Button> _buttons = new();
+
     public ViewPresetPanel(Action<CubeViewPreset> choose)
     {
         Width = 278; Height = 98;
@@ -37,6 +40,7 @@ public sealed class ViewPresetPanel : Border
         Add("시점 초기화", CubeViewPreset.Reference, 0, 2);
         Add("녹색 정면", CubeViewPreset.GreenFront, 2, 2);
         Add("녹색 왼쪽 · 빨강 오른쪽", CubeViewPreset.GreenRed, 0, 4, 3);
+        Refresh(CubeViewPreset.Reference);
 
         void Add(string label, CubeViewPreset preset, int column, int row, int span = 1)
         {
@@ -57,6 +61,18 @@ public sealed class ViewPresetPanel : Border
             button.Click += (_, _) => choose(preset);
             Grid.SetColumn(button, column); Grid.SetColumnSpan(button, span); Grid.SetRow(button, row);
             layout.Children.Add(button);
+            _buttons.Add(preset, button);
+        }
+    }
+
+    public void Refresh(CubeViewPreset selected)
+    {
+        foreach (var (preset, button) in _buttons)
+        {
+            bool active = preset == selected;
+            button.Background = new SolidColorBrush(active ? Color.FromRgb(30, 100, 180) : Color.FromRgb(42, 45, 58));
+            button.BorderBrush = active ? Brushes.White : new SolidColorBrush(Color.FromRgb(105, 110, 126));
+            button.BorderThickness = new Thickness(active ? 2 : 1);
         }
     }
 }

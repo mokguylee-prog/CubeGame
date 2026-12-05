@@ -2,7 +2,7 @@ namespace CubeGame.Avalonia.Game;
 
 public class GameState
 {
-    public bool AutoRotate { get; private set; } = true;
+    public bool AutoRotate { get; private set; }
 
     public void ToggleAutoRotate()
     {

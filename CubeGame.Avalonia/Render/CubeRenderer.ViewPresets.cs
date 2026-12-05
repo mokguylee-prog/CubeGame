@@ -1,4 +1,5 @@
 using System;
+using CubeGame.Avalonia.AI;
 using CubeGame.Avalonia.Scene;
 
 namespace CubeGame.Avalonia.Render;
@@ -10,23 +11,31 @@ public partial class CubeRenderer
         if (!Enum.IsDefined(preset)) throw new ArgumentOutOfRangeException(nameof(preset));
         if (preset == CubeViewPreset.Reference)
         {
-            ClosePeek(); ResetViewAngle();
+            SetViewPreset(preset, CubeNotationFrame.Identity);
             return true;
         }
 
         // Use current center colors, so a previously reoriented cube still shows green in front.
-        if (!CubeColorScheme.TryGetGreenFrame(cube, out var frame)) return false;
+        var frame = CubeNotationFrame.GreenFront(cube);
+        if (frame is null) return false;
+        SetViewPreset(preset, frame);
+        return true;
+    }
+
+    internal void SetViewPreset(CubeViewPreset preset, CubeNotationFrame frame)
+    {
+        if (!Enum.IsDefined(preset)) throw new ArgumentOutOfRangeException(nameof(preset));
+        ClosePeek();
+        if (preset == CubeViewPreset.Reference) { ResetViewAngle(); return; }
 
         Vector3 View(Vector3 axis)
         {
-            var local = new Vector3(Vector3.Dot(axis, frame.Right), Vector3.Dot(axis, frame.Up), -Vector3.Dot(axis, frame.Front));
+            var local = frame.ToDisplay(axis);
             return preset == CubeViewPreset.GreenFront ? local : DefaultView(local);
         }
-        ClosePeek();
         _viewX = View(Vector3.UnitX);
         _viewY = View(Vector3.UnitY);
         _viewZ = View(Vector3.UnitZ);
-        return true;
     }
 
 }

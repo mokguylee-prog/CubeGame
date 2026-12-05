@@ -20,6 +20,11 @@ public sealed class CubeNotationFrame
     private GridPoint ToFrame(GridPoint p) => new(Dot(p, _right), Dot(p, _up), Dot(p, _back));
     private GridPoint ToWorld(GridPoint p) => _right * p.X + _up * p.Y + _back * p.Z;
 
+    public Vector3 ToDisplay(Vector3 p) => new(
+        p.X * _right.X + p.Y * _right.Y + p.Z * _right.Z,
+        p.X * _up.X + p.Y * _up.Y + p.Z * _up.Z,
+        p.X * _back.X + p.Y * _back.Y + p.Z * _back.Z);
+
     public RubikNotation.Move ToDisplay(RubikNotation.Move world) => Map(world, ToFrame);
     public RubikNotation.Move ToModel(RubikNotation.Move display) => Map(display, ToWorld);
     public FaceDir ToDisplay(FaceDir face) => MapFace(face, ToFrame);

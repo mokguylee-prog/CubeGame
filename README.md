@@ -62,7 +62,7 @@ Local mode always shows **풀기 / 처리 / 중지** as three separate buttons. 
 
 The worker receives all 54, 96, or 150 stickers for the selected size. For 3×3, AlphaCube normalizes the centers and searches directly. For 4×4 and 5×5, reduction first aligns centers and pairs edges, correcting parity when needed; AlphaCube then solves the resulting virtual 3×3. The combined notation is checked against an immutable copy of the original-size C# cube. A failed or stale result does not enter the animation queue. Manual layer turns are blocked during model solving; resetting cancels the old request.
 
-Selecting **기록 역순으로 풀기** immediately previews the inverse sequence without moving the cube. Click **역수순 재생 시작** separately to execute it. Each committed turn is recorded; repeated scrambles keep the existing records. Two fixed 20-turn scrambles therefore expose 40 inverse quarter turns, including inner layers on 4×4 and 5×5. Inverse playback consumes one record per completed turn, so stopping and previewing again retains the correct remaining sequence. Records are kept for the current app session; **Reset cube** or changing cube size clears them. Each size has a separate saved cube state. Restoration returns to the state where recording began, which need not be solved. The original `AiSolverService.cs` remains as legacy code and is not called by the default local-model flow.
+Selecting **기록 역순으로 풀기** immediately previews the inverse sequence without moving the cube. Click **역수순 재생 시작** separately to execute it. Each committed turn is recorded; repeated scrambles keep the existing records. Two fixed 20-turn scrambles therefore expose 40 inverse quarter turns, including inner layers on 4×4 and 5×5. Inverse playback consumes one record per completed turn, so stopping and previewing again retains the correct remaining sequence. Records are kept for the current app session; **큐브 초기화** or changing cube size clears them. Each size has a separate saved cube state. Restoration returns to the state where recording began, which need not be solved. The original `AiSolverService.cs` remains as legacy code and is not called by the default local-model flow.
 
 **큐브 현재 상태 코드** shows all six faces and updates after every completed layer turn, scramble, reset, and saved-state load. Its **복사** button copies the six lines, using `U/D/L/R/B/F` for faces, `W/Y/O/R/B/G` for colors, and `|` between rows. It follows the selected notation reference; camera movement does not change that reference.
 
@@ -106,7 +106,7 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 | Arrow keys    | Rotate camera view         |
 | Left click on an edge/corner sticker | Change that piece using a legal cycle of matching pieces; all centers stay fixed |
 | Right-button drag on cube view | Rotate the view with inverted vertical motion, without changing facelets or move history |
-| Mouse wheel over cube view | Zoom in/out (40–250%); saves separately per cube size; Reset cube returns to 100% |
+| Mouse wheel over cube view | Zoom in/out (40–250%); saves separately per cube size; 큐브 초기화 returns to 100% |
 | 3×3 / 4×4 / 5×5 buttons | Select cube size; startup defaults to 3×3 |
 | Layer buttons | Left click: normal turn; right click or Shift+left click: inverse turn (one turn per click) |
 | `U` `I` `O`   | Top / Middle / Bottom layer|
@@ -119,9 +119,11 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 | `H`           | Open LBL / CFOP / reduction help |
 | `Escape`      | Exit                       |
 
-**Reset cube** matches the user's physical cube: white up, yellow down, orange on the visible left-hand face and green on the visible right-hand face. The reset angle shows the upper, front, and right faces at 100% zoom and turns idle auto-rotation off. Older saves using yellow U/red F/green R are turned as a whole into this reference on first load, retaining the arrangement, confirmed inputs and zoom. Hold the real cube according to **기본 방향** at the upper left before following a solution. `U/F/R` use the reference selected by the view-preset buttons. Free mouse/arrow-key viewing retains that reference. Any whole-cube orientation turns required by LBL are included in its displayed sequence.
+**큐브 초기화** restores the solved physical arrangement and 100% zoom, stops automatic rotation, and reapplies the selected view preset and notation together. GreenFront stays directly green ahead; GreenRed stays green-left/red-right. The cube model retains its white U/orange F/green R coordinate reference. Older yellow U/red F/green R saves migrate by a whole-cube turn, retaining the arrangement, confirmed inputs and zoom. Hold the real cube according to **기본 방향** at the upper left before following a solution. `U/F/R` use the selected view reference. Free mouse/arrow-key viewing retains that reference. LBL's whole-cube orientation turns are included in its displayed sequence.
 
 왼쪽 조작부는 **큐브 크기 선택 → 큐브 섞기 → 보기 변경 → 자동 회전·큐브 초기화 → 층 회전** 순서로 배치됩니다.
+
+현재 선택한 보기 버튼은 파란색으로 표시합니다. 선택한 보기는 크기별 큐브 상태와 함께 저장되고, 큐브 초기화·크기 전환 후에도 보기와 회전 기준을 함께 맞춥니다. 시작할 때 자동 회전은 꺼져 있어 저장된 각도가 유지됩니다. **현재 정면: F/R/U…** 안내는 큐브와 겹치지 않는 하단에 표시합니다.
 
 **보기 변경** 그룹에 **시점 초기화 / 녹색 정면 / 녹색 왼쪽 · 빨강 오른쪽** 세 버튼이 있습니다. 녹색 정면은 기울이지 않고 녹색 면을 정면 중앙에서 보며 흰색이 위를 향합니다. 녹색·빨강은 기존 기본 각도와 같은 기울기로 녹색이 왼쪽, 빨강이 오른쪽에 보입니다. 현재 센터색을 기준으로 방향을 계산하므로 큐브 전체 방향이 바뀐 뒤에도 해당 색을 찾아 보여 줍니다. 세 버튼 모두 색상·직접 지정 조건·배율·해법·회전 기록을 유지하고 자동 보기 회전을 멈춥니다. 기존 dummy 자리는 이 시점 기능으로 교체했습니다. 옛 Standard/Current 전환과 Select 점수 기능, 전역 Space/R/1/2 단축키는 제거된 상태입니다.
 
@@ -144,7 +146,7 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 
 **한 칸만 지정하면 실물 전체가 유일하게 결정되지는 않습니다.** 직접 지정하지 않은 칸은 가능한 배치 중 하나를 보여줍니다. 실물과 다른 칸이 있으면 그 칸도 지정하세요. 이전 입력과 함께 성립할 수 없는 색은 적용하지 않고 안내를 표시합니다. 잘못 입력한 칸은 다시 지정하거나, 선택창의 **이 칸 입력 해제 / 입력 조건 전체 해제**로 조건을 해제합니다. 조건 해제만으로 현재 색상은 바뀌지 않습니다.
 
-직접 지정한 칸의 수와 선택한 칸의 입력 여부를 색상 선택창에서 확인할 수 있습니다. 지정 조건은 회전하는 조각을 따라 이동하고 앱 재실행 후에도 복원됩니다. **Reset cube**는 큐브와 입력 조건을 함께 초기화하며, **시점 초기화**는 색상과 입력 조건을 유지합니다. 실제 색상 변화가 있을 때만 이전 해법·회전 기록을 초기화합니다. 선택창을 닫으면 변경하지 않습니다. 회전·섞기·풀이 중에는 편집할 수 없습니다.
+직접 지정한 칸의 수와 선택한 칸의 입력 여부를 색상 선택창에서 확인할 수 있습니다. 지정 조건은 회전하는 조각을 따라 이동하고 앱 재실행 후에도 복원됩니다. **큐브 초기화**는 큐브와 입력 조건을 함께 초기화하며, **시점 초기화**는 색상과 입력 조건을 유지합니다. 실제 색상 변화가 있을 때만 이전 해법·회전 기록을 초기화합니다. 선택창을 닫으면 변경하지 않습니다. 회전·섞기·풀이 중에는 편집할 수 없습니다.
 
 4×4·5×5는 기존의 합법적인 같은 종류 조각 3순환 편집을 사용합니다. 누적 입력 조건 방식은 현재 3×3에 적용됩니다. 모든 크기에서 가운데 조각은 고정하며, 면 전체의 색을 바꾸지 않습니다.
 

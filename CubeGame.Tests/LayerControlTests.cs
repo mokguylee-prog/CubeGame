@@ -22,7 +22,7 @@ public sealed class LayerControlTestSession : IDisposable
     public void Dispose() => Session.Dispose();
 }
 
-public class LayerControlTests(LayerControlTestSession session) : IClassFixture<LayerControlTestSession>
+public partial class LayerControlTests(LayerControlTestSession session) : IClassFixture<LayerControlTestSession>
 {
     [Theory]
     [InlineData(3)] [InlineData(4)] [InlineData(5)]

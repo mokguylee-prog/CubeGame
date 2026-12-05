@@ -31,6 +31,7 @@ public static class CubeStateStore
             ReferenceVersion = 1,
             View = renderer.CaptureView(),
             GreenNotationFrame = notationReference?.Capture(),
+            ViewPreset = notationReference?.ViewPreset,
             Cubies = cube.AllCubies.Select(CubieSaveData.FromCubie).ToList(),
             ConfirmedStickers = colorInput?.Confirmed.Select(s => new StickerSaveData
                 { X = s.X, Y = s.Y, Z = s.Z, Face = s.Face, Color = s.Color.ToUInt32() }).ToList() ?? []
@@ -55,7 +56,7 @@ public static class CubeStateStore
             renderer.RestoreView(data.View);
             if (notationReference is not null)
             {
-                try { notationReference.Restore(data.GreenNotationFrame); }
+                try { notationReference.Restore(data.GreenNotationFrame, data.ViewPreset); }
                 catch (ArgumentException) { notationReference.Restore(null); }
             }
             if (colorInput is not null)
@@ -84,6 +85,7 @@ public static class CubeStateStore
         public int Size { get; set; } = 3;
         public ViewState? View { get; set; }
         public int[]? GreenNotationFrame { get; set; }
+        public CubeViewPreset? ViewPreset { get; set; }
         public List<CubieSaveData> Cubies { get; set; } = [];
         public List<StickerSaveData> ConfirmedStickers { get; set; } = [];
     }

@@ -55,9 +55,13 @@ public partial class MainWindow : Window
     private readonly StickerColorPicker _colorPicker;
     private readonly FacePeekPanel _facePeekPanel;
     private readonly ViewPresetPanel _viewPresetPanel;
+    private readonly string? _stateDirectory;
 
-    public MainWindow()
+    public MainWindow() : this(null) { }
+
+    internal MainWindow(string? stateDirectory)
     {
+        _stateDirectory = stateDirectory;
         InitializeComponent();
         Title = "3D Cube Game Simulator";
         Width = 1160; Height = 900;
@@ -75,7 +79,7 @@ public partial class MainWindow : Window
         catch { /* 아이콘 로드 실패 시 무시 */ }
 
         CubeColorScheme.ResetForPlay(_cube);
-        CubeStateStore.Load(_cube, _renderer, colorInput: _colorInput, notationReference: _notationReference);
+        CubeStateStore.Load(_cube, _renderer, _stateDirectory, colorInput: _colorInput, notationReference: _notationReference);
 
         // ── 레이아웃: CubeView + 수순 입력 + 오른쪽 풀이 패널 ─────────
         _cubeView = new CubeView(this);
@@ -158,6 +162,7 @@ public partial class MainWindow : Window
 
         KeyDown += OnKeyDown;
         KeyUp   += (_, e) => _input.OnKeyUp(e);
+        Deactivated += (_, _) => _input.Reset();
         Closing += (_, _) => { _guideWindow?.Close(); _modelSetup.Cancel(); _solver.StopSolving(); SaveCubeState(); };
     }
 
@@ -271,13 +276,12 @@ public partial class MainWindow : Window
         _cube = new CubeNxN(size);
         CubeColorScheme.ResetForPlay(_cube);
         _renderer.ResetView();
-        bool loaded = CubeStateStore.Load(_cube, _renderer, colorInput: _colorInput, notationReference: _notationReference);
+        bool loaded = CubeStateStore.Load(_cube, _renderer, _stateDirectory, colorInput: _colorInput, notationReference: _notationReference);
         if (size > 3)
         {
             CubeColorScheme.AlignForPlay(_cube);
-            _renderer.ResetViewAngle();
         }
-        _notationReference.RefreshForCube(_cube);
+        _notationReference.RestoreSelectedView(_cube, _renderer);
         SyncNotationReference();
         _scrambleQueue = null;
         _scrambleTotal = _scrambleCompleted = 0;
@@ -299,9 +303,9 @@ public partial class MainWindow : Window
         _solver.Reset();          // AI 풀기 상태 초기화
         _colorInput.Clear();
         CubeColorScheme.ResetForPlay(_cube); // Physical reference: white U, orange F, green R.
-        _notationReference.RefreshForCube(_cube);
-        SyncNotationReference();
         _renderer.ResetView();
+        _notationReference.RestoreSelectedView(_cube, _renderer);
+        SyncNotationReference();
         if (_game.AutoRotate) _game.ToggleAutoRotate();
         SaveCubeState();
     }
@@ -510,13 +514,14 @@ public partial class MainWindow : Window
     private void SaveCubeState()
     {
         UpdateDisplayedState();
-        CubeStateStore.Save(_cube, _renderer, colorInput: _colorInput, notationReference: _notationReference);
+        CubeStateStore.Save(_cube, _renderer, _stateDirectory, colorInput: _colorInput, notationReference: _notationReference);
     }
 
     private void SyncNotationReference()
     {
         var frame = _notationReference.ActiveFrame;
         _renderer.NotationFrame = frame;
+        _viewPresetPanel.Refresh(_notationReference.ViewPreset);
         _solverPanel?.SetNotationReference(frame, _notationReference.Enabled);
         _layerPanel?.SetNotationReference(frame, _notationReference.Enabled);
         if (_solutionBox is not null)
@@ -552,6 +557,7 @@ public partial class MainWindow : Window
         {
             _w = w;
             Focusable = true;
+            LostFocus += (_, _) => _w._input.Reset();
             PointerPressed += OnPointerPressed;
             PointerMoved += OnPointerMoved;
             PointerReleased += OnPointerReleased;
@@ -559,6 +565,12 @@ public partial class MainWindow : Window
             PointerWheelChanged += OnPointerWheelChanged;
             _timer.Tick += (_, _) => { Tick(); InvalidateVisual(); };
             _timer.Start();
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            _timer.Stop();
+            base.OnDetachedFromVisualTree(e);
         }
 
         // ── 마우스 클릭 ──────────────────────────────────────────────────

@@ -143,11 +143,13 @@ public partial class MainWindow : Window
         SyncNotationReference();
         var help = new Button
         {
-            Content = "해법 도움말 · LBL / CFOP / 축소법 (H)", FontSize = 13,
+            Content = "해법 도움말 (H)", FontSize = 13, Width = 254, Height = 32,
             Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(35, 48, 73)),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(344, 14, 0, 0), Padding = new Thickness(12, 7),
+            Margin = new Thickness(20, 46, 0, 0), Padding = new Thickness(8, 4),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
         };
+        ToolTip.SetTip(help, "LBL·CFOP·4×4/5×5 축소법 도움말을 엽니다. 단축키: H");
         help.Click += (_, _) => ShowSolvingGuide();
         grid.Children.Add(help);
         grid.Children.Add(_viewPresetPanel);

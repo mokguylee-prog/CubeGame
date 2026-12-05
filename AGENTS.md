@@ -2,21 +2,21 @@
 
 ## Project Overview
 
-CubeGame is a C#/.NET 9 desktop cube game prototype. The active app is the Avalonia project in `CubeGame.Avalonia`; `CubeGame.sln` currently includes only that project. A WinForms prototype also exists in `CubeGame.WinForms`, but it is not wired into the solution.
+CubeGame is a C#/.NET 9 desktop cube game prototype. The active app is the Avalonia project in `CubeGame.Avalonia`; `CubeGame.sln` includes that app and `CubeGame.Tests`. A WinForms prototype also exists in `CubeGame.WinForms`, but it is not wired into the solution.
 
 The Avalonia app renders cubes manually with `DrawingContext`, handles keyboard input, and overlays cube controls and help. Rotate the view with arrow keys, turn individual layers, scramble or solve the cube, reset with **큐브 초기화**, open help with `H`, and exit with Escape. The old scoring game and Standard/Current display modes have been removed. Three view presets occupy the former reset/dummy positions: **시점 초기화**, **녹색 정면**, and **녹색 왼쪽 · 빨강 오른쪽**.
 
 ## Important Paths
 
-- `CubeGame.sln`: solution file for the Avalonia app.
+- `CubeGame.sln`: solution file for the Avalonia app and tests.
 - `CubeGame.Avalonia/`: primary cross-platform desktop app.
 - `CubeGame.Avalonia/MainWindow.cs`: window setup, timer loop, keyboard dispatch, render surface.
 - `CubeGame.Avalonia/Game/`: input, auto-rotation, scrambling, and saved state.
-- `CubeGame.Avalonia/Scene/`: cubie and 3x3 cube model.
+- `CubeGame.Avalonia/Scene/`: cubie and 3×3/4×4/5×5 cube model.
 - `CubeGame.Avalonia/Render/`: camera/projection and cube renderer.
 - `CubeGame.Avalonia/UI/`: overlay drawing.
 - `CubeGame.WinForms/`: older Windows-only prototype/reference implementation.
-- `run-avalonia.sh`: macOS helper that builds the Avalonia project and launches it as a temporary `.app` under `.run/`.
+- `run-avalonia.sh`: macOS helper that builds the Avalonia project and launches the generated root `CubeGame.app`; logs are under `.run/`.
 
 ## Build And Run
 
@@ -32,12 +32,13 @@ On macOS, use:
 ./run-avalonia.sh
 ```
 
-VS Code is configured with `.vscode/tasks.json` and `.vscode/launch.json` for the Avalonia project.
+Run `dotnet test CubeGame.sln` for the app tests. The optional model tests require `./setup-local-ai.sh`; `--filter 'Category!=LocalModel'` runs without that model. Local `.vscode/` settings are not tracked.
 
 ## Current Known State
 
 - This folder is the git repository for https://github.com/mokguylee-prog/CubeGame (`main`).
-- `README.md` (user guide) and `SPEC.md` (technical spec) describe current behavior; keep them in sync with code changes.
+- `README.md` is the user guide. `SPEC.md` is the self-contained reconstruction contract: algorithms, coordinates, UI layout, persistence, worker protocols, pinned asset hashes, embedded guide text and acceptance criteria. Keep both in sync with code changes.
+- The **해법 도움말 (H)** button is at the upper left, `(20,46)` with size `254×32`, between the default-direction caption and cube-size controls. Keep it out of the central playback area; retain H and the LBL/CFOP/reduction tooltip.
 - `dotnet build CubeGame.sln` currently succeeds.
 - The normal cube view displays its front face name. `ViewPresetPanel` groups three native buttons under **보기 변경**: reference reset, green directly ahead, and green-left/red-right. Left controls are ordered cube-size selection, cube scrambling, view presets, idle rotation/cube reset, then layer controls. View buttons also select notation automatically: Reference uses white U/orange F/green R, GreenFront and GreenRed use current white U/green F/red R. Preserve the actual cube, zoom, confirmed input, verified moves/cursor and history. Stop idle rotation, close auxiliary faces, save the view/reference and focus the cube. Do not restore inert dummy buttons. Global Space/R/1/2 scoring and display-mode shortcuts remain removed.
 - The cube uses the common color pairing: white/yellow, red/orange, and green/blue. GUI initialization/reset uses the user's physical holding reference: white U, orange F (visible left-hand face), green R, yellow D, blue L, red B. The lower-level `CubeNxN.Reset` retains its original solver/codec reference. ResetForPlay uses a legal whole-cube Y turn. Previous saves without ReferenceVersion and matching yellow U/red F/green R are reoriented with a whole-cube X half turn, including confirmed inputs, once on load; zoom is retained. Camera up is corrected to world +Y; do not reintroduce the old upside-down projection.

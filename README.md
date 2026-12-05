@@ -2,6 +2,8 @@
 
 A .NET 9 desktop Rubik's cube game built with Avalonia, with a local pretrained AlphaCube neural solver and a legacy Windows Forms prototype.
 
+현재 앱을 새로 구현하기 위한 상세 명세는 [SPEC.md](SPEC.md)에 있습니다. 화면 좌표와 문구, 큐브·수순 좌표계, 색상 입력 계산, LBL·축소 솔버, 저장 형식, 모델 설치, 도움말 본문, 원본 자산 복원과 검수 기준을 한 문서에 정리했습니다.
+
 ![CubeGame screenshot](screenshots/screenshot.png)
 
 ## Gameplay
@@ -22,7 +24,7 @@ The app starts with a 3×3 cube. Select **3×3 / 4×4 / 5×5** with the buttons 
 - Mouse-clickable HUD buttons
 - Fixed-count or bounded random-count scrambling, animated or instant (**Quick 섞기**), with cumulative move records
 - Playback banner at the top: current turn / total turns, remaining turns, and the LBL or reduction phase
-- Built-in illustrated LBL and CFOP help, plus a separate 4×4 / 5×5 reduction tab
+- Built-in illustrated LBL and CFOP help, plus a separate 4×4 / 5×5 reduction tab; open **해법 도움말 (H)** at the upper left, below **기본 방향**
 
 ## Quick Start
 
@@ -104,7 +106,7 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 | Key           | Action                     |
 |---------------|----------------------------|
 | Arrow keys    | Rotate camera view         |
-| Left click on an edge/corner sticker | Change that piece using a legal cycle of matching pieces; all centers stay fixed |
+| Left click on an edge/corner sticker | 3×3: confirm one sticker and calculate a legal completion; 4×4/5×5: legal piece cycle; all centers stay fixed |
 | Right-button drag on cube view | Rotate the view with inverted vertical motion, without changing facelets or move history |
 | Mouse wheel over cube view | Zoom in/out (40–250%); saves separately per cube size; 큐브 초기화 returns to 100% |
 | 3×3 / 4×4 / 5×5 buttons | Select cube size; startup defaults to 3×3 |
@@ -167,7 +169,7 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 
 사람이 외워 쓰는 단계별 해법은 [docs/SOLVING_GUIDE.md](docs/SOLVING_GUIDE.md)에 SVG 그림과 함께 정리했습니다.
 
-프로그램 상단 **해법 도움말 · LBL / CFOP / 축소법 (H)** 버튼이나 `H` 키로 열 수 있습니다. **LBL · 층별 공법 / CFOP · 2-look / 4×4·5×5 축소법** 탭이 분리되어 있고 왼쪽에서 단계를 선택합니다. 문서와 그림 13개를 실행 파일에 포함하므로 원본 문서 폴더나 인터넷 연결 없이 도움말을 볼 수 있습니다. 도움말 창은 `H`, `Esc`, **닫기**로 닫습니다.
+프로그램 좌상단 **기본 방향** 아래의 **해법 도움말 (H)** 버튼이나 `H` 키로 열 수 있습니다. **LBL · 층별 공법 / CFOP · 2-look / 4×4·5×5 축소법** 탭이 분리되어 있고 왼쪽에서 단계를 선택합니다. 문서와 그림 13개를 실행 파일에 포함하므로 원본 문서 폴더나 인터넷 연결 없이 도움말을 볼 수 있습니다. 도움말 창은 `H`, `Esc`, **닫기**로 닫습니다.
 
 - **LBL:** 흰 십자부터 노란 모서리까지 7단계
 - **CFOP:** Cross, F2L 기본 상황, 2-look OLL(10가지), 2-look PLL(6가지)

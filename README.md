@@ -121,7 +121,7 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 
 **Reset cube** matches the user's physical cube: white up (U), yellow down (D), orange front (F, the visible left-hand face), green right (R), blue left (L), and red back (B). The reset angle shows the upper, front, and right faces at 100% zoom and turns idle auto-rotation off. Older saves using yellow U/red F/green R are turned as a whole into the new reference on first load, retaining the arrangement, confirmed inputs and zoom. Hold the real cube in the same orientation before following a solution. `U/F/R` refer to fixed face positions, rather than permanently named colors. Viewing from another angle does not rename those faces. Any whole-cube orientation turns required by LBL are included in its displayed sequence.
 
-시점 버튼은 **시점 초기화 / 녹색 정면 / 녹색 왼쪽 · 빨강 오른쪽** 세 가지입니다. 녹색 정면은 기울이지 않고 녹색 면을 정면 중앙에서 보며 흰색이 위를 향합니다. 녹색·빨강은 기존 기본 각도와 같은 기울기로 녹색이 왼쪽, 빨강이 오른쪽에 보입니다. 현재 센터색을 기준으로 방향을 계산하므로 큐브 전체 방향이 바뀐 뒤에도 해당 색을 찾아 보여 줍니다. 세 버튼 모두 색상·직접 지정 조건·배율·해법·회전 기록을 유지하고 자동 보기 회전을 멈춥니다. 기존 dummy 자리는 이 시점 기능으로 교체했습니다. 옛 Standard/Current 전환과 Select 점수 기능, 전역 Space/R/1/2 단축키는 제거된 상태입니다.
+**보기 변경** 그룹에 **시점 초기화 / 녹색 정면 / 녹색 왼쪽 · 빨강 오른쪽** 세 버튼이 있습니다. 녹색 정면은 기울이지 않고 녹색 면을 정면 중앙에서 보며 흰색이 위를 향합니다. 녹색·빨강은 기존 기본 각도와 같은 기울기로 녹색이 왼쪽, 빨강이 오른쪽에 보입니다. 현재 센터색을 기준으로 방향을 계산하므로 큐브 전체 방향이 바뀐 뒤에도 해당 색을 찾아 보여 줍니다. 세 버튼 모두 색상·직접 지정 조건·배율·해법·회전 기록을 유지하고 자동 보기 회전을 멈춥니다. 기존 dummy 자리는 이 시점 기능으로 교체했습니다. 옛 Standard/Current 전환과 Select 점수 기능, 전역 Space/R/1/2 단축키는 제거된 상태입니다.
 
 큐브 위의 U·L·F 시계방향 안내 레이블은 제거했습니다. 층 회전은 왼쪽의 버튼으로 조작합니다.
 

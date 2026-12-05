@@ -8,20 +8,35 @@ using CubeGame.Avalonia.Render;
 
 namespace CubeGame.Avalonia.UI;
 
-/// <summary>Three view-only presets occupy the former reset/dummy positions.</summary>
-public sealed class ViewPresetPanel : Grid
+/// <summary>Three view-only presets in the 보기 변경 group.</summary>
+public sealed class ViewPresetPanel : Border
 {
     public ViewPresetPanel(Action<CubeViewPreset> choose)
     {
-        Width = 254; Height = 74;
-        Margin = new Thickness(20, 154, 0, 0);
+        Width = 278; Height = 98;
+        Margin = new Thickness(10, 134, 0, 0);
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
-        ColumnDefinitions = new ColumnDefinitions("126,8,120");
-        RowDefinitions = new RowDefinitions("32,8,34");
-        Add("시점 초기화", CubeViewPreset.Reference, 0, 0);
-        Add("녹색 정면", CubeViewPreset.GreenFront, 2, 0);
-        Add("녹색 왼쪽 · 빨강 오른쪽", CubeViewPreset.GreenRed, 0, 2, 3);
+        Background = new SolidColorBrush(Color.FromArgb(235, 13, 20, 33));
+        BorderBrush = new SolidColorBrush(Color.FromRgb(60, 90, 135));
+        BorderThickness = new Thickness(1);
+        CornerRadius = new CornerRadius(8);
+        Padding = new Thickness(9, 6);
+        var layout = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,8,*"),
+            RowDefinitions = new RowDefinitions("18,4,28,4,28"),
+        };
+        Child = layout;
+        var title = new TextBlock
+        {
+            Text = "보기 변경", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White,
+        };
+        Grid.SetColumnSpan(title, 3);
+        layout.Children.Add(title);
+        Add("시점 초기화", CubeViewPreset.Reference, 0, 2);
+        Add("녹색 정면", CubeViewPreset.GreenFront, 2, 2);
+        Add("녹색 왼쪽 · 빨강 오른쪽", CubeViewPreset.GreenRed, 0, 4, 3);
 
         void Add(string label, CubeViewPreset preset, int column, int row, int span = 1)
         {
@@ -37,8 +52,8 @@ public sealed class ViewPresetPanel : Grid
             AutomationProperties.SetName(button, label);
             ToolTip.SetTip(button, "보는 각도만 변경합니다. 색상·입력 조건·배율·해법·회전 기록을 유지하고 자동 회전을 멈춥니다.");
             button.Click += (_, _) => choose(preset);
-            SetColumn(button, column); SetColumnSpan(button, span); SetRow(button, row);
-            Children.Add(button);
+            Grid.SetColumn(button, column); Grid.SetColumnSpan(button, span); Grid.SetRow(button, row);
+            layout.Children.Add(button);
         }
     }
 }

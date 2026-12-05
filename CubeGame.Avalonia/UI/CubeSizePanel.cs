@@ -16,7 +16,7 @@ public sealed class CubeSizePanel : ThemeVariantScope
     {
         Width = 254;
         Height = 30;
-        Margin = new Thickness(20, 112, 0, 0);
+        Margin = new Thickness(20, 96, 0, 0);
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
         RequestedThemeVariant = ThemeVariant.Dark;

@@ -123,7 +123,7 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
         {
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            var buttons = panel.Children.OfType<Button>().ToArray();
+            var buttons = panel.GetVisualDescendants().OfType<Button>().ToArray();
             Assert.Equal(3, buttons.Length);
             foreach (var button in buttons)
             {

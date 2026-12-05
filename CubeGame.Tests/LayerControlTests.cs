@@ -25,6 +25,36 @@ public sealed class LayerControlTestSession : IDisposable
 public class LayerControlTests(LayerControlTestSession session) : IClassFixture<LayerControlTestSession>
 {
     [Fact]
+    public Task Three_view_preset_buttons_apply_their_requested_view_without_changing_colors() => session.Session.Dispatch(() =>
+    {
+        var cube = new CubeNxN(); CubeColorScheme.ResetForPlay(cube);
+        var renderer = new CubeRenderer(); renderer.ZoomByWheel(3);
+        string colors = CubeStateCodec.Fingerprint(cube); float zoom = renderer.Zoom;
+        var chosen = new List<CubeViewPreset>();
+        var panel = new ViewPresetPanel(p => { Assert.True(renderer.TrySetViewPreset(p, cube)); chosen.Add(p); });
+        var window = new Window { Width = 1160, Height = 900, Content = panel };
+        if (Application.Current!.Styles.Count == 0) Application.Current.Styles.Add(new FluentTheme());
+        window.Show();
+        try
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            var buttons = panel.Children.OfType<Button>().ToArray();
+            Assert.Equal(3, buttons.Length);
+            foreach (var button in buttons)
+            {
+                var point = ButtonCenter(button, window);
+                window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+                Assert.Equal((CubeViewPreset)button.Tag!, chosen.Last());
+                Assert.Equal(colors, CubeStateCodec.Fingerprint(cube));
+                Assert.Equal(zoom, renderer.Zoom);
+            }
+            Assert.Equal(Enum.GetValues<CubeViewPreset>(), chosen);
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
+    [Fact]
     public Task Color_picker_shows_six_clickable_choices_inside_the_viewport() => session.Session.Dispatch(() =>
     {
         var selected = new List<global::Avalonia.Media.Color>();

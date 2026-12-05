@@ -4,7 +4,7 @@
 
 CubeGame is a C#/.NET 9 desktop cube game prototype. The active app is the Avalonia project in `CubeGame.Avalonia`; `CubeGame.sln` currently includes only that project. A WinForms prototype also exists in `CubeGame.WinForms`, but it is not wired into the solution.
 
-The Avalonia app renders cubes manually with `DrawingContext`, handles keyboard input, and overlays cube controls and help. Rotate the view with arrow keys, turn individual layers, scramble or solve the cube, reset with **Reset cube**, open help with `H`, and exit with Escape. The old scoring game and Standard/Current display modes have been removed. The first former dummy is **시점 초기화**; the other two remain inert placeholders.
+The Avalonia app renders cubes manually with `DrawingContext`, handles keyboard input, and overlays cube controls and help. Rotate the view with arrow keys, turn individual layers, scramble or solve the cube, reset with **Reset cube**, open help with `H`, and exit with Escape. The old scoring game and Standard/Current display modes have been removed. Three view presets occupy the former reset/dummy positions: **시점 초기화**, **녹색 정면**, and **녹색 왼쪽 · 빨강 오른쪽**.
 
 ## Important Paths
 
@@ -39,7 +39,7 @@ VS Code is configured with `.vscode/tasks.json` and `.vscode/launch.json` for th
 - This folder is the git repository for https://github.com/mokguylee-prog/CubeGame (`main`).
 - `README.md` (user guide) and `SPEC.md` (technical spec) describe current behavior; keep them in sync with code changes.
 - `dotnet build CubeGame.sln` currently succeeds.
-- The cube always displays the front face name. **시점 초기화** in the first former dummy position resets only orientation and stops auto-rotation, preserving colors, zoom, prepared solutions, and move history. Two inert `dummy` buttons retain the remaining former layout. Global Space/R/1/2 scoring and display-mode shortcuts have been removed.
+- The normal cube view displays its front face name. `ViewPresetPanel` offers three native view-only buttons: reference reset, green directly ahead, and green-left/red-right. Color presets use current green/red/white center normals and preserve the actual cube, zoom, confirmed input, solutions and history. Stop idle rotation, close auxiliary faces, save the view, and focus the cube. Do not restore inert dummy buttons. Global Space/R/1/2 scoring and display-mode shortcuts remain removed.
 - The cube uses the common color pairing: white/yellow, red/orange, and green/blue. GUI initialization/reset uses the user's physical holding reference: white U, orange F (visible left-hand face), green R, yellow D, blue L, red B. The lower-level `CubeNxN.Reset` retains its original solver/codec reference. ResetForPlay uses a legal whole-cube Y turn. Previous saves without ReferenceVersion and matching yellow U/red F/green R are reoriented with a whole-cube X half turn, including confirmed inputs, once on load; zoom is retained. Camera up is corrected to world +Y; do not reintroduce the old upside-down projection.
 - The app models 3×3, 4×4, and 5×5 cubes (`Scene/CubeNxN`, `Cube3x3` is the 3×3 compatibility type). Every outer and inner layer turn updates cubie positions and sticker orientation.
 - Solving: local AlphaCube (3×3, plus `ai/reduction.py` for 4×4/5×5), model-free C# LBL (`AI/LblCubeSolver`), and move-history reversal. The model and Python environment are not in git; the app can download them.

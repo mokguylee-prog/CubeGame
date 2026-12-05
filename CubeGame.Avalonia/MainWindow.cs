@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private readonly CubeView _cubeView;
     private readonly StickerColorPicker _colorPicker;
     private readonly FacePeekPanel _facePeekPanel;
+    private readonly ViewPresetPanel _viewPresetPanel;
 
     public MainWindow()
     {
@@ -80,6 +81,7 @@ public partial class MainWindow : Window
         _colorPicker = new StickerColorPicker(_cubeView.ChooseColor, _cubeView.CloseColorPicker,
             _cubeView.ReleaseColorInput, _cubeView.ClearColorInputs);
         _facePeekPanel = new FacePeekPanel(_cubeView.ToggleFacePeek);
+        _viewPresetPanel = new ViewPresetPanel(ApplyViewPreset);
 
         _solutionBox = new TextBox
         {
@@ -142,6 +144,7 @@ public partial class MainWindow : Window
         };
         help.Click += (_, _) => ShowSolvingGuide();
         grid.Children.Add(help);
+        grid.Children.Add(_viewPresetPanel);
         grid.Children.Add(_facePeekPanel);
         grid.Children.Add(_colorPicker);
         grid.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
@@ -239,11 +242,16 @@ public partial class MainWindow : Window
     }
 
     // ── 큐브 리셋 ───────────────────────────────────────────────────────
-    private void ResetViewAngle()
+    private void ApplyViewPreset(CubeViewPreset preset)
     {
-        _renderer.ClosePeek();
-        _renderer.ResetViewAngle();
+        _cubeView.CloseColorPicker();
+        if (!_renderer.TrySetViewPreset(preset, _cube))
+        {
+            _solver.ReportStatus("센터색이 섞여 있어 녹색·빨강 기준 시점을 정할 수 없습니다. 시점 초기화 또는 마우스 드래그를 사용하세요.");
+            return;
+        }
         if (_game.AutoRotate) _game.ToggleAutoRotate();
+        _cubeView.Focus();
         SaveCubeState();
     }
 
@@ -540,9 +548,6 @@ public partial class MainWindow : Window
             // A right click on the drawn controls must never run their left-click action.
             if (point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
             Focus();
-
-            if (Overlay.HitViewResetButton(pt))
-                { _w.ResetViewAngle(); Consume(e); return; }
 
             if (Overlay.HitRotationButton(pt))
                 { _w._renderer.ClosePeek(); _w._game.ToggleAutoRotate(); Consume(e); return; }

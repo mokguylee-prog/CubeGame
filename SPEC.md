@@ -161,15 +161,17 @@ Confirmed facelets follow each committed outer/middle turn, including quick scra
 6. InvalidateVisual() → triggers Render
 ```
 
-### 5.2 Reserved Buttons
+### 5.2 View Presets
 
-The U/L/F clockwise reference overlay above the cube has been removed. The layer controls remain available.
+The U/L/F clockwise reference overlay above the cube remains removed. Layer controls remain available.
 
-The first former **dummy** rectangle is the drawn **시점 초기화** button. Its left-click handler calls `CubeRenderer.ResetViewAngle`, stops idle auto-rotation, and saves the view. It preserves zoom, all facelets, prepared solver playback, and move history, and does not interrupt an active layer animation. The other two drawn **dummy** buttons have no selection state or input handlers. Scoring, target matching, display-mode state, debug cubie-coordinate labels, and their global Space/R/1/2 shortcuts have been removed.
+`ViewPresetPanel` supplies three native buttons in the former reset/dummy positions: Reference, GreenFront, and GreenRed. Reference restores the existing default angle. GreenFront looks directly at the green center face with the white center above. GreenRed applies the default pitch/yaw/roll in that color frame, displaying green on the left, red on the right, and white above. `CubeRenderer.TrySetViewPreset` constructs the basis from current green/red/white center normals, checks a proper orthogonal frame, and changes only the renderer basis. Odd cubes use the fixed center; 4×4 requires uniform center groups. Unresolved center frames return false without partial view changes.
+
+All presets close auxiliary faces/color picking, stop idle rotation, save the view and return focus to the cube. They preserve zoom, all cubies, confirmed input, prepared solutions and history, and are available during layer animation. The previous drawn view/dummy rectangles and their pointer hit tests are removed. Cube reset and idle rotation remain drawn HUD buttons. The old scoring/display-mode functionality and global Space/R/1/2 shortcuts remain removed.
 
 ### 5.3 Front Face Detection
 
-`CubeRenderer.GetFrontFaceName()` determines the front-most cubie by scanning all N³ cubies and picking the one with the highest projected Z value (closest to camera). The face of that cubie whose normal is most aligned with the view direction is returned as the current front face.
+`CubeRenderer.GetFrontFaceName()` transforms all six fixed-face normals and returns the face with the smallest view-space Z (most directly facing the camera). The names remain fixed model directions: the green-front preset can therefore display Right when green occupies R.
 
 ## 6. AI Solver
 
@@ -259,7 +261,8 @@ dotnet run --project CubeGame.Avalonia
 | Shift + layer key | Reverse rotation direction |
 | T | Toggle auto-rotation |
 | 시점 초기화 | Reset only the viewing angle; keep facelets, zoom, prepared playback, and move history |
-| dummy buttons | Two reserved positions for future controls; no action |
+| 녹색 정면 | Green center face directly ahead; white above; view only |
+| 녹색 왼쪽 · 빨강 오른쪽 | Green left/red right/white above; view only |
 | H | Open LBL / CFOP / reduction help |
 | Escape | Exit |
-| Mouse click | Active HUD buttons respond; dummy placeholders have no action |
+| Mouse click | Native view presets and active HUD controls respond |

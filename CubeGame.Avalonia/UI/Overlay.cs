@@ -30,7 +30,6 @@ public class Overlay
     }
 
     // ── 히트 테스트 ─────────────────────────────────────────────────────
-    public static bool HitViewResetButton(Point point) => ViewResetButtonRect.Contains(point);
     public static bool HitRotationButton(Point point)  => RotationButtonRect.Contains(point);
     public static bool HitCubeResetButton(Point point) => CubeResetButtonRect.Contains(point);
     // 풀이 패널은 별도의 네이티브 Avalonia 컨트롤에서 입력을 처리합니다.
@@ -38,10 +37,6 @@ public class Overlay
     // ── 조작 버튼들 ─────────────────────────────────────────────────────
     private static void DrawActionButtons(DrawingContext dc, GameState state)
     {
-        DrawButton(dc, ViewResetButtonRect, "시점 초기화", false);
-        // The other two positions remain reserved for future controls.
-        DrawButton(dc, DummyButton2Rect, "dummy", false);
-        DrawButton(dc, DummyButton3Rect, "dummy", false);
         DrawButton(dc, RotationButtonRect,
             state.AutoRotate ? "Rotation: On" : "Rotation: Off", state.AutoRotate);
         DrawButton(dc, CubeResetButtonRect, "Reset cube",   false);
@@ -94,9 +89,6 @@ public class Overlay
     }
 
     // ── 버튼 위치 상수 ──────────────────────────────────────────────────
-    private static Rect ViewResetButtonRect => new(20, 154, 126, 32);
-    private static Rect DummyButton2Rect    => new(154, 154, 120, 32);
-    private static Rect DummyButton3Rect    => new(20, 194, 254, 34);
     private static Rect RotationButtonRect  => new(20, 236, 254, 34);
     private static Rect CubeResetButtonRect => new(20, 278, 254, 34);
 }

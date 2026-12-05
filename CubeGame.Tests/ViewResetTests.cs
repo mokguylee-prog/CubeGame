@@ -1,10 +1,71 @@
 using CubeGame.Avalonia;
 using CubeGame.Avalonia.Render;
+using CubeGame.Avalonia.AI;
+using CubeGame.Avalonia.Scene;
 
 namespace CubeGame.Tests;
 
 public class ViewResetTests
 {
+    [Theory]
+    [InlineData(3)] [InlineData(4)] [InlineData(5)]
+    public void Green_presets_follow_current_centers_and_preserve_the_cube_and_zoom(int size)
+    {
+        foreach (var axis in Enum.GetValues<LayerAxis>())
+        {
+            var cube = new CubeNxN(size); CubeColorScheme.ResetForPlay(cube);
+            foreach (int layer in cube.Layers) cube.RotateLayer(axis, layer, true);
+            var green = CubeColorScheme.Choices.Single(c => c.Code == 'G').Color;
+            var red = CubeColorScheme.Choices.Single(c => c.Code == 'R').Color;
+            var white = CubeColorScheme.Choices.Single(c => c.Code == 'W').Color;
+            FaceDir ColorFace(global::Avalonia.Media.Color color) => Enum.GetValues<FaceDir>()
+                .Single(f => CubeFaceLayout.Sticker(cube, f, 0, 0).FaceColors[(int)f] == color);
+            string before = CubeStateCodec.Fingerprint(cube);
+            var renderer = new CubeRenderer(); renderer.ZoomByWheel(4);
+            float zoom = renderer.Zoom;
+            renderer.TogglePeek(renderer.HiddenFaceTargets().First().Value);
+            Assert.True(renderer.TrySetViewPreset(CubeViewPreset.GreenFront, cube));
+            Assert.Null(renderer.PeekFace);
+            var direct = renderer.MainStickerCenters(1600, 1100, cube);
+            Assert.All(direct, p => Assert.Equal(ColorFace(green), p.Hit.Face));
+            Assert.Equal(size * size, direct.Count);
+            Assert.Equal(zoom, renderer.Zoom);
+            Assert.Equal(before, CubeStateCodec.Fingerprint(cube));
+
+            Assert.True(renderer.TrySetViewPreset(CubeViewPreset.GreenRed, cube));
+            var angled = renderer.MainStickerCenters(1600, 1100, cube);
+            Assert.Equal(new[] { ColorFace(green), ColorFace(red), ColorFace(white) }.Order(),
+                angled.Select(p => p.Hit.Face).Distinct().Order());
+            var greenPixels = angled.Where(p => p.Hit.Face == ColorFace(green)).ToArray();
+            var redPixels = angled.Where(p => p.Hit.Face == ColorFace(red)).ToArray();
+            Assert.True(greenPixels.Average(p => p.Center.X) < redPixels.Average(p => p.Center.X));
+            Assert.Equal(zoom, renderer.Zoom);
+            Assert.Equal(before, CubeStateCodec.Fingerprint(cube));
+
+            Assert.True(renderer.TrySetViewPreset(CubeViewPreset.Reference, cube));
+            Assert.Equal(new CubeRenderer().CaptureView().Xz, renderer.CaptureView().Xz);
+            Assert.Equal(zoom, renderer.Zoom);
+            Assert.Equal(before, CubeStateCodec.Fingerprint(cube));
+        }
+    }
+
+    [Fact]
+    public void Mixed_even_centers_reject_color_presets_without_partially_changing_the_view()
+    {
+        var cube = new CubeNxN(4); CubeColorScheme.ResetForPlay(cube);
+        cube.RotateLayer(LayerAxis.X, cube.Layers[1], true);
+        var renderer = new CubeRenderer(); renderer.Rotate(0.3f, 0.7f);
+        var before = renderer.CaptureView();
+        string colors = CubeStateCodec.Fingerprint(cube);
+        Assert.False(renderer.TrySetViewPreset(CubeViewPreset.GreenFront, cube));
+        Assert.False(renderer.TrySetViewPreset(CubeViewPreset.GreenRed, cube));
+        Assert.Equal(before.Xx, renderer.CaptureView().Xx);
+        Assert.Equal(before.Yz, renderer.CaptureView().Yz);
+        Assert.Equal(before.Zx, renderer.CaptureView().Zx);
+        Assert.Equal(colors, CubeStateCodec.Fingerprint(cube));
+        Assert.True(renderer.TrySetViewPreset(CubeViewPreset.Reference, cube));
+    }
+
     [Fact]
     public void Angle_only_reset_restores_reference_direction_and_preserves_current_zoom()
     {

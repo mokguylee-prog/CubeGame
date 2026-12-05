@@ -1,24 +1,32 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Media;
-using CubeGame.Avalonia.Game;
 using CubeGame.Avalonia.Scene;
 
 namespace CubeGame.Avalonia.Render;
 
-public class CubeRenderer
+public partial class CubeRenderer
 {
+    public readonly record struct StickerHit(Cubie Cubie, FaceDir Face);
     private readonly Camera _cam = new();
-    private Vector3 _viewX = Vector3.UnitX.RotateX(-0.35f).RotateY(0.55f);
-    private Vector3 _viewY = Vector3.UnitY.RotateX(-0.35f).RotateY(0.55f);
-    private Vector3 _viewZ = Vector3.UnitZ.RotateX(-0.35f).RotateY(0.55f);
+    public const float MinZoom = 0.4f;
+    public const float MaxZoom = 2.5f;
+    public float Zoom => _cam.Zoom;
+    // Match the reference image: a dominant front face with the top and right faces visible.
+    private static Vector3 DefaultView(Vector3 axis) => axis.RotateX(-0.60f).RotateY(0.47f).RotateZ(-0.19f);
+    private Vector3 _viewX = DefaultView(Vector3.UnitX);
+    private Vector3 _viewY = DefaultView(Vector3.UnitY);
+    private Vector3 _viewZ = DefaultView(Vector3.UnitZ);
 
     private struct FaceData
     {
         public List<global::Avalonia.Point> Points;
         public Color Color;
         public float Depth;
+        public Cubie Cubie;
+        public FaceDir Face;
     }
 
     public void Rotate(float dx, float dy)
@@ -30,15 +38,23 @@ public class CubeRenderer
 
     public void ResetView()
     {
-        _viewX = Vector3.UnitX.RotateX(-0.35f).RotateY(0.55f);
-        _viewY = Vector3.UnitY.RotateX(-0.35f).RotateY(0.55f);
-        _viewZ = Vector3.UnitZ.RotateX(-0.35f).RotateY(0.55f);
+        _cam.Zoom = 1f;
+        ResetViewAngle();
+    }
+
+    public void ResetViewAngle()
+    {
+        _viewX = DefaultView(Vector3.UnitX);
+        _viewY = DefaultView(Vector3.UnitY);
+        _viewZ = DefaultView(Vector3.UnitZ);
     }
 
     public ViewState CaptureView()
     {
         return new ViewState
         {
+            ProjectionVersion = 1,
+            Zoom = Zoom,
             Xx = _viewX.X, Xy = _viewX.Y, Xz = _viewX.Z,
             Yx = _viewY.X, Yy = _viewY.Y, Yz = _viewY.Z,
             Zx = _viewZ.X, Zy = _viewZ.Y, Zz = _viewZ.Z
@@ -53,12 +69,57 @@ public class CubeRenderer
             return;
         }
 
+        if (state.ProjectionVersion != 1)
+        {
+            ResetView();
+            _cam.Zoom = float.IsFinite(state.Zoom) && state.Zoom > 0 ? Math.Clamp(state.Zoom, MinZoom, MaxZoom) : 1f;
+            return;
+        }
+
         _viewX = new Vector3(state.Xx, state.Xy, state.Xz);
         _viewY = new Vector3(state.Yx, state.Yy, state.Yz);
         _viewZ = new Vector3(state.Zx, state.Zy, state.Zz);
+        _cam.Zoom = float.IsFinite(state.Zoom) && state.Zoom > 0 ? Math.Clamp(state.Zoom, MinZoom, MaxZoom) : 1f;
     }
 
-    public void Render(DrawingContext dc, int w, int h, CubeNxN cube, LayerTurnAnimation? turn = null)
+    public bool ZoomByWheel(double delta)
+    {
+        if (!double.IsFinite(delta) || delta == 0) return false;
+        float next = (float)Math.Clamp(Zoom * Math.Pow(1.12, Math.Clamp(delta, -20, 20)), MinZoom, MaxZoom);
+        if (next == Zoom) return false;
+        _cam.Zoom = next;
+        return true;
+    }
+
+    public void Render(DrawingContext dc, int w, int h, CubeNxN cube, LayerTurnAnimation? turn = null, StickerHit? selected = null)
+    {
+        var outline = new Pen(new SolidColorBrush(Color.FromRgb(220, 220, 220)), 1.2);
+        var selection = new Pen(Brushes.Yellow, 3);
+        var faces = BuildFaces(w, h, cube, turn);
+        var peek = BuildPeekFaces(w, h, cube);
+        if (PeekFace is not null) DrawPeekSupport(dc, w, h, faces, peek);
+        foreach (var face in faces.Concat(peek))
+        {
+            var geo = CreateRoundedPolygon(face.Points);
+            var fill = new SolidColorBrush(Color.FromArgb(245, face.Color.R, face.Color.G, face.Color.B));
+            bool isSelected = selected is { } hit && ReferenceEquals(hit.Cubie, face.Cubie) && hit.Face == face.Face;
+            dc.DrawGeometry(fill, isSelected ? selection : outline, geo);
+        }
+    }
+
+    public StickerHit? HitTestSticker(Point point, int w, int h, CubeNxN cube)
+    {
+        if (w <= 0 || h <= 0 || !new Rect(0, 0, w, h).Contains(point)) return null;
+        var faces = BuildFaces(w, h, cube, null);
+        faces.AddRange(BuildPeekFaces(w, h, cube));
+        // Reverse painter order picks the visible sticker, never an obscured face behind it.
+        for (int i = faces.Count - 1; i >= 0; i--)
+            if (CreateRoundedPolygon(faces[i].Points).FillContains(point))
+                return new StickerHit(faces[i].Cubie, faces[i].Face);
+        return null;
+    }
+
+    private List<FaceData> BuildFaces(int w, int h, CubeNxN cube, LayerTurnAnimation? turn)
     {
         _cam.Position = new Vector3(0, 0, -6);
         _cam.Target = Vector3.Zero;
@@ -70,14 +131,9 @@ public class CubeRenderer
             RenderCubie(cubie, allFaces, w, h, turn, cube.Size, cube.LayerStep);
 
         allFaces.Sort((a, b) => b.Depth.CompareTo(a.Depth));
+        FitCubeForInspection(allFaces, w, h);
 
-        var outline = new Pen(new SolidColorBrush(Color.FromRgb(220, 220, 220)), 1.2);
-        foreach (var face in allFaces)
-        {
-            var geo = CreateRoundedPolygon(face.Points);
-            var fill = new SolidColorBrush(Color.FromArgb(245, face.Color.R, face.Color.G, face.Color.B));
-            dc.DrawGeometry(fill, outline, geo);
-        }
+        return allFaces;
     }
 
     private void RenderCubie(Cubie cubie, List<FaceData> faces, int w, int h, LayerTurnAnimation? turn, int size, int layerStep)
@@ -124,7 +180,7 @@ public class CubeRenderer
             }
             avgZ /= 4;
 
-            faces.Add(new FaceData { Points = Inset(pts, 0.88), Color = color, Depth = avgZ });
+            faces.Add(new FaceData { Points = Inset(pts, 0.88), Color = color, Depth = avgZ, Cubie = cubie, Face = d.Dir });
         }
     }
 
@@ -144,30 +200,6 @@ public class CubeRenderer
         }
 
         return GetFaceName(front);
-    }
-
-    public string GetFrontCubieLabel(CubeNxN cube)
-    {
-        float minZ = float.MaxValue;
-        string label = "";
-        foreach (var cubie in cube.AllCubies)
-        {
-            var pos = RotateView(cubie.WorldPos);
-            if (pos.Z < minZ)
-            {
-                minZ = pos.Z;
-                label = $"({cubie.GX},{cubie.GY},{cubie.GZ})";
-            }
-        }
-        return label;
-    }
-
-    public string GetDisplayLabel(CubeNxN cube, CubeMode mode)
-    {
-        var face = GetFrontFaceName();
-        return mode == CubeMode.Standard
-            ? face
-            : $"{face} / {GetFrontCubieLabel(cube)}";
     }
 
     public (LayerAxis Axis, int Layer) ResolveViewLayer(LayerAxis viewGroup, int visualLayer)
@@ -212,7 +244,7 @@ public class CubeRenderer
         if (horizontal)
             return (best.Axis, best.View.X >= 0 ? 1 : -1);
 
-        return (best.Axis, best.View.Y < 0 ? 1 : -1);
+        return (best.Axis, best.View.Y >= 0 ? 1 : -1);
     }
 
     private static Vector3 ApplyLayerTurn(Vector3 vector, LayerTurnAnimation? turn, bool isTurning)

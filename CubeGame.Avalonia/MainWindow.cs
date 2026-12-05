@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -27,6 +28,7 @@ public partial class MainWindow : Window
     private readonly Input _input = new();
     private readonly Overlay _overlay = new();
     private readonly SolveController _solver = new();   // ← AI 풀기 전담
+    private readonly CubeColorInput _colorInput = new();
     private readonly LocalModelSetup _modelSetup = new(); // 저장소에 없는 로컬 모델 확인·다운로드
     private LayerTurnAnimation? _turn;
     private Queue<(LayerAxis Axis, int Layer, bool Clockwise)>? _scrambleQueue;
@@ -47,6 +49,10 @@ public partial class MainWindow : Window
     private LayerControlPanel? _layerPanel;
     private PlaybackBanner? _playbackBanner;
     private SolvingGuideWindow? _guideWindow;
+    private TextBlock? _zoomLabel;
+    private readonly CubeView _cubeView;
+    private readonly StickerColorPicker _colorPicker;
+    private readonly FacePeekPanel _facePeekPanel;
 
     public MainWindow()
     {
@@ -66,10 +72,14 @@ public partial class MainWindow : Window
         }
         catch { /* 아이콘 로드 실패 시 무시 */ }
 
-        CubeStateStore.Load(_cube, _renderer);
+        CubeColorScheme.ResetForPlay(_cube);
+        CubeStateStore.Load(_cube, _renderer, colorInput: _colorInput);
 
         // ── 레이아웃: CubeView + 수순 입력 + 오른쪽 풀이 패널 ─────────
-        var cubeView = new CubeView(this);
+        _cubeView = new CubeView(this);
+        _colorPicker = new StickerColorPicker(_cubeView.ChooseColor, _cubeView.CloseColorPicker,
+            _cubeView.ReleaseColorInput, _cubeView.ClearColorInputs);
+        _facePeekPanel = new FacePeekPanel(_cubeView.ToggleFacePeek);
 
         _solutionBox = new TextBox
         {
@@ -96,15 +106,22 @@ public partial class MainWindow : Window
         };
 
         var grid = new Grid();
-        grid.Children.Add(cubeView);
+        grid.Children.Add(_cubeView);
         grid.Children.Add(_solutionBox);
+        _zoomLabel = new TextBlock
+        {
+            Foreground = new SolidColorBrush(Color.FromRgb(185, 205, 225)), FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(300, 0, 300, 34), IsHitTestVisible = false,
+        };
+        grid.Children.Add(_zoomLabel);
         grid.Children.Add(CreateSolutionButtons());
         _solverPanel = new CubeSolvePanel(_solver, _modelSetup, AiSolve, ProcessSolution, StopWork,
             CopyToClipboardAsync, CopySolutionToClipboardAsync);
         _ = _modelSetup.CheckAsync();
         _solverPanel.UpdateStateCode(CubeStateCodec.Describe(_cube));
         grid.Children.Add(_solverPanel);
-        _playbackBanner = new PlaybackBanner(rightPanelWidth: 300); // 풀이 패널 288 + 여백 12
+        _playbackBanner = new PlaybackBanner(300, () => StepPlayback(-1), () => StepPlayback(1));
         grid.Children.Add(_playbackBanner);
         _scramblePanel = new ScramblePanel(StartScramble);
         grid.Children.Add(_scramblePanel);
@@ -125,6 +142,13 @@ public partial class MainWindow : Window
         };
         help.Click += (_, _) => ShowSolvingGuide();
         grid.Children.Add(help);
+        grid.Children.Add(_facePeekPanel);
+        grid.Children.Add(_colorPicker);
+        grid.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (_colorPicker.IsVisible && !new Rect(_colorPicker.Bounds.Size).Contains(e.GetPosition(_colorPicker)))
+                _cubeView.CloseColorPicker();
+        }, RoutingStrategies.Tunnel);
         Content = grid;
 
         KeyDown += OnKeyDown;
@@ -135,13 +159,18 @@ public partial class MainWindow : Window
     // ── 키 입력 ─────────────────────────────────────────────────────────
     private void OnKeyDown(object? _, KeyEventArgs e)
     {
+        if (_cubeView.IsColorPickerOpen)
+        {
+            if (e.Key == Key.Escape) { _cubeView.CloseColorPicker(); e.Handled = true; }
+            return;
+        }
+        if (e.Key == Key.Escape && _renderer.PeekFace is not null)
+        { _cubeView.CloseFacePeek(); e.Handled = true; return; }
         if (_solutionBox?.IsKeyboardFocusWithin == true || _solverPanel?.IsKeyboardFocusWithin == true ||
-            _scramblePanel?.IsKeyboardFocusWithin == true) return;
+            _scramblePanel?.IsKeyboardFocusWithin == true || _playbackBanner?.IsKeyboardFocusWithin == true) return;
         _input.OnKeyDown(e);
         switch (e.Key)
         {
-            case Key.Space: SelectCurrentFace(); break;
-            case Key.R:     _game.Reset();       break;
             case Key.H:     ShowSolvingGuide(); break;
             case Key.T:     _game.ToggleAutoRotate(); break;
             case Key.U: RotateViewLayer(LayerAxis.Y,  1, !e.KeyModifiers.HasFlag(KeyModifiers.Shift)); break;
@@ -150,20 +179,51 @@ public partial class MainWindow : Window
             case Key.J: RotateViewLayer(LayerAxis.X, -1, !e.KeyModifiers.HasFlag(KeyModifiers.Shift)); break;
             case Key.K: RotateViewLayer(LayerAxis.X,  0, !e.KeyModifiers.HasFlag(KeyModifiers.Shift)); break;
             case Key.L: RotateViewLayer(LayerAxis.X,  1, !e.KeyModifiers.HasFlag(KeyModifiers.Shift)); break;
-            case Key.D1: case Key.NumPad1: _game.SetMode(CubeMode.Standard); break;
-            case Key.D2: case Key.NumPad2: _game.SetMode(CubeMode.Current);  break;
             case Key.Escape: Close(); break;
         }
     }
 
     // ── 큐브 조작 ───────────────────────────────────────────────────────
-    private void SelectCurrentFace() => _game.CheckMatch(_renderer.GetFrontFaceName());
+    private void ChangeCubeColor(CubeRenderer.StickerHit hit, Color target)
+    {
+        if (_turn is not null || _scrambling || _solver.IsRunning) return;
+        var cubie = hit.Cubie;
+        if (!_cube.IsLayer(cubie.GX) || !_cube.IsLayer(cubie.GY) || !_cube.IsLayer(cubie.GZ) ||
+            !ReferenceEquals(_cube[cubie.GX, cubie.GY, cubie.GZ], cubie)) return;
+        bool changed;
+        int changedPieces;
+        try
+        {
+            if (_cube.Size == 3)
+            {
+                var change = _colorInput.ChangeColor(_cube, cubie, hit.Face, target);
+                changed = change.Changed; changedPieces = change.ChangedPieces;
+            }
+            else
+            {
+                var change = CubieColorEditor.ChangeColor(_cube, cubie, hit.Face, target);
+                changed = change.Changed; changedPieces = change.ChangedPieces;
+            }
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        { _solver.ReportStatus(error.Message); return; }
+        if (changed)
+        {
+            _solver.Reset();
+            _scrambleTotal = _scrambleCompleted = 0;
+        }
+        _solver.ReportStatus(_cube.Size == 3
+            ? $"직접 지정 {_colorInput.Count}칸 유지 · 조각 {changedPieces}개 갱신\n미지정 칸은 가능한 배치로 계산합니다. 실물과 다르면 그 칸도 지정하세요."
+            : $"조각 {changedPieces}개 교환 · 가운데 기준색 유지\n풀기로 해법을 다시 계산하세요.");
+        SaveCubeState();
+    }
 
     private void RotateLayer(LayerAxis axis, int layer, bool clockwise, bool fromSolver = false)
     {
         if (_turn is not null) return;
+        _renderer.ClosePeek();
 
-        _turnIsHistoryUndo = fromSolver && _solver.IsHistoryPlayback;
+        _turnIsHistoryUndo = fromSolver && _solver.ConsumeHistoryOnCommit;
         _turnFromSolver = fromSolver;
         _turn = new LayerTurnAnimation(axis, layer, clockwise);
         if (_game.AutoRotate) _game.ToggleAutoRotate();
@@ -179,14 +239,29 @@ public partial class MainWindow : Window
     }
 
     // ── 큐브 리셋 ───────────────────────────────────────────────────────
+    private void ResetViewAngle()
+    {
+        _renderer.ClosePeek();
+        _renderer.ResetViewAngle();
+        if (_game.AutoRotate) _game.ToggleAutoRotate();
+        SaveCubeState();
+    }
+
     private void ChangeCubeSize(int size)
     {
         if (size == _cube.Size || _turn is not null || _scrambling || _solver.IsRunning) return;
+        _renderer.ClosePeek();
         SaveCubeState();
         _solver.SetCubeSize(size);
         _cube = new CubeNxN(size);
+        CubeColorScheme.ResetForPlay(_cube);
         _renderer.ResetView();
-        bool loaded = CubeStateStore.Load(_cube, _renderer);
+        bool loaded = CubeStateStore.Load(_cube, _renderer, colorInput: _colorInput);
+        if (size > 3)
+        {
+            CubeColorScheme.AlignForPlay(_cube);
+            _renderer.ResetViewAngle();
+        }
         _scrambleQueue = null;
         _scrambleTotal = _scrambleCompleted = 0;
         string finish = _solver.UseLblMode ? "LBL" : "AlphaCube";
@@ -199,13 +274,16 @@ public partial class MainWindow : Window
 
     private void ResetCube()
     {
+        _renderer.ClosePeek();
         _turn = null;
         _scrambleQueue = null;
         _scrambling = false;
         _scrambleTotal = _scrambleCompleted = 0;
         _solver.Reset();          // AI 풀기 상태 초기화
-        _cube.Reset();
+        _colorInput.Clear();
+        CubeColorScheme.ResetForPlay(_cube); // Physical reference: white U, orange F, green R.
         _renderer.ResetView();
+        if (_game.AutoRotate) _game.ToggleAutoRotate();
         SaveCubeState();
     }
 
@@ -213,6 +291,7 @@ public partial class MainWindow : Window
     private void StartScramble(ScrambleSettings settings)
     {
         if (_solver.IsRunning || _scrambling || _turn is not null) return;
+        _renderer.ClosePeek();
         int count;
         try { count = settings.ChooseCount(Rng, _previousRandomCount); }
         catch (ArgumentException error) { _solver.ReportStatus(error.Message); return; }
@@ -222,7 +301,11 @@ public partial class MainWindow : Window
         if (settings.Quick)
         {
             // 애니메이션 없이 즉시 적용. 회전 기록은 회전 섞기와 똑같이 남겨 역순 풀기가 가능합니다.
-            ScrambleSettings.ApplyInstantly(_cube, moves, move => _solver.RecordMove(move.Axis, move.Layer, move.Clockwise));
+            ScrambleSettings.ApplyInstantly(_cube, moves, move =>
+            {
+                _colorInput.RotateLayer(move.Axis, move.Layer, move.Clockwise);
+                _solver.RecordMove(move.Axis, move.Layer, move.Clockwise);
+            });
             _scrambleQueue = null;
             _scrambleTotal = _scrambleCompleted = count;
             _scrambleStopRequested = false;
@@ -275,6 +358,7 @@ public partial class MainWindow : Window
             _solver.ReportStatus("회전이나 섞기가 끝난 후 풀이를 시작하세요.");
             return;
         }
+        _renderer.ClosePeek();
         _solver.RequestSolve(CubeStateCodec.Describe(_cube), _cube);
     }
 
@@ -286,6 +370,16 @@ public partial class MainWindow : Window
             return;
         }
         _solver.ProcessSolution(_cube);
+    }
+
+    private void StepPlayback(int direction)
+    {
+        if (_scrambling || _turn is not null && !_turnFromSolver)
+        {
+            _solver.ReportStatus("수동 회전이나 섞기가 끝난 후 수순을 이동하세요.");
+            return;
+        }
+        _solver.RequestPlaybackStep(direction, _cube);
     }
 
     // ── 클립보드 복사 ────────────────────────────────────────────────────
@@ -389,7 +483,7 @@ public partial class MainWindow : Window
     private void SaveCubeState()
     {
         _solverPanel?.UpdateStateCode(CubeStateCodec.Describe(_cube));
-        CubeStateStore.Save(_cube, _renderer);
+        CubeStateStore.Save(_cube, _renderer, colorInput: _colorInput);
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -405,6 +499,11 @@ public partial class MainWindow : Window
         private IPointer? _viewDragPointer;
         private Point _viewDragPosition;
         private bool _viewDragChanged;
+        private DateTime? _zoomSaveAfter;
+        private float _shownZoom = float.NaN;
+        private bool _shownPeek;
+        private CubeRenderer.StickerHit? _selectedSticker;
+        public bool IsColorPickerOpen => _w._colorPicker.IsVisible;
 
         public CubeView(MainWindow w)
         {
@@ -414,6 +513,7 @@ public partial class MainWindow : Window
             PointerMoved += OnPointerMoved;
             PointerReleased += OnPointerReleased;
             PointerCaptureLost += (_, _) => EndViewDrag();
+            PointerWheelChanged += OnPointerWheelChanged;
             _timer.Tick += (_, _) => { Tick(); InvalidateVisual(); };
             _timer.Start();
         }
@@ -423,6 +523,7 @@ public partial class MainWindow : Window
         {
             var point = e.GetCurrentPoint(this);
             var pt = point.Position;
+            if (IsColorPickerOpen) CloseColorPicker();
             if (point.Properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed)
             {
                 if (pt.X < 300 || pt.X >= Bounds.Width - 300) return;
@@ -440,18 +541,78 @@ public partial class MainWindow : Window
             if (point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
             Focus();
 
-            if (Overlay.TryHitModeButton(pt, out var mode))
-                { _w._game.SetMode(mode); Consume(e); return; }
-
-            if (Overlay.HitSelectButton(pt))
-                { _w.SelectCurrentFace(); Consume(e); return; }
+            if (Overlay.HitViewResetButton(pt))
+                { _w.ResetViewAngle(); Consume(e); return; }
 
             if (Overlay.HitRotationButton(pt))
-                { _w._game.ToggleAutoRotate(); Consume(e); return; }
+                { _w._renderer.ClosePeek(); _w._game.ToggleAutoRotate(); Consume(e); return; }
 
             if (Overlay.HitCubeResetButton(pt))
                 { _w.ResetCube(); Consume(e); return; }
 
+            if (pt.X < 300 || pt.X >= Bounds.Width - 300) return;
+            if (_w._turn is not null || _w._scrambling || _w._solver.IsRunning) return;
+            if (_w._renderer.HitTestSticker(pt, (int)Bounds.Width, (int)Bounds.Height, _w._cube) is { } hit)
+            {
+                if (_w._game.AutoRotate) _w._game.ToggleAutoRotate();
+                if (CubieColorEditor.IsCenter(hit.Cubie))
+                {
+                    _w._solver.ReportStatus("가운데 조각은 기준색이므로 고정되어 있습니다.");
+                    Consume(e);
+                    return;
+                }
+                _selectedSticker = hit;
+                _w._colorPicker.Open(hit.Cubie.FaceColors[(int)hit.Face], pt, Bounds.Size,
+                    _w._cube.Size == 3, _w._colorInput.IsConfirmed(hit.Cubie, hit.Face), _w._colorInput.Count);
+                Consume(e);
+            }
+        }
+
+        public void ChooseColor(Color color)
+        {
+            if (_selectedSticker is { } hit) _w.ChangeCubeColor(hit, color);
+            CloseColorPicker();
+        }
+
+        public void ToggleFacePeek(FaceDir face)
+        {
+            if (_w._turn is not null || _w._scrambling || _w._solver.IsRunning || IsColorPickerOpen) return;
+            if (_w._game.AutoRotate) _w._game.ToggleAutoRotate();
+            _w._renderer.TogglePeek(face);
+            Focus(); InvalidateVisual();
+        }
+
+        public void CloseFacePeek()
+        {
+            CloseColorPicker();
+            _w._renderer.ClosePeek();
+            Focus(); InvalidateVisual();
+        }
+
+        public void ReleaseColorInput()
+        {
+            if (_selectedSticker is { } hit) _w._colorInput.Release(hit.Cubie, hit.Face);
+            FinishReleasingInputs();
+        }
+
+        public void ClearColorInputs()
+        {
+            _w._colorInput.Clear();
+            FinishReleasingInputs();
+        }
+
+        private void FinishReleasingInputs()
+        {
+            _w._solver.ReportStatus($"직접 지정 {_w._colorInput.Count}칸 · 현재 색상은 유지합니다.\n다음 색상 선택부터 남은 입력 조건으로 계산합니다.");
+            _w.SaveCubeState();
+            CloseColorPicker();
+        }
+
+        public void CloseColorPicker()
+        {
+            _w._colorPicker.IsVisible = false;
+            _selectedSticker = null;
+            InvalidateVisual();
         }
 
         private void OnPointerMoved(object? _, PointerEventArgs e)
@@ -463,7 +624,7 @@ public partial class MainWindow : Window
             _viewDragPosition = point.Position;
             if (delta.X != 0 || delta.Y != 0)
             {
-                _w._renderer.Rotate((float)delta.Y * DragRadiansPerPixel, -(float)delta.X * DragRadiansPerPixel);
+                _w._renderer.Rotate(-(float)delta.Y * DragRadiansPerPixel, -(float)delta.X * DragRadiansPerPixel);
                 _viewDragChanged = true;
                 InvalidateVisual();
             }
@@ -474,6 +635,19 @@ public partial class MainWindow : Window
         {
             if (_viewDragPointer?.Id != e.Pointer.Id || e.InitialPressMouseButton != MouseButton.Right) return;
             EndViewDrag();
+            e.Handled = true;
+        }
+
+        private void OnPointerWheelChanged(object? _, PointerWheelEventArgs e)
+        {
+            var point = e.GetPosition(this);
+            if (point.X < 300 || point.X >= Bounds.Width - 300 || e.Delta.Y == 0) return;
+            if (_w._renderer.ZoomByWheel(e.Delta.Y))
+            {
+                // Trackpad scrolls arrive rapidly; save once the gesture pauses.
+                _zoomSaveAfter = DateTime.UtcNow.AddMilliseconds(250);
+                InvalidateVisual();
+            }
             e.Handled = true;
         }
 
@@ -494,15 +668,33 @@ public partial class MainWindow : Window
         // ── 게임 틱 ──────────────────────────────────────────────────────
         private void Tick()
         {
+            bool peeking = _w._renderer.PeekFace is not null;
+            if (_shownZoom != _w._renderer.Zoom || _shownPeek != peeking)
+            {
+                _shownZoom = _w._renderer.Zoom;
+                _shownPeek = peeking;
+                if (_w._zoomLabel is not null) _w._zoomLabel.Text = peeking
+                    ? "숨은 면 편집 중 · 접으면 원래 크기로 복귀"
+                    : $"휠 확대/축소 · {_shownZoom * 100:F0}%";
+            }
+            if (_zoomSaveAfter is { } deadline && DateTime.UtcNow >= deadline)
+            {
+                _zoomSaveAfter = null;
+                _w.SaveCubeState();
+            }
             // 뷰 회전
             var inp = _w._input;
             var r   = _w._renderer;
-            if (inp.Left)  r.Rotate(0,  RotSpeed);
-            if (inp.Right) r.Rotate(0, -RotSpeed);
-            if (inp.Up)    r.Rotate(-RotSpeed, 0);
-            if (inp.Down)  r.Rotate( RotSpeed, 0);
-            if (_w._game.AutoRotate && !inp.Left && !inp.Right && !inp.Up && !inp.Down)
-                r.Rotate(0.003f, 0.005f);
+            if (!IsColorPickerOpen) r.AdvancePeek(0.016f);
+            if (!IsColorPickerOpen)
+            {
+                if (inp.Left)  r.Rotate(0,  RotSpeed);
+                if (inp.Right) r.Rotate(0, -RotSpeed);
+                if (inp.Up)    r.Rotate(-RotSpeed, 0);
+                if (inp.Down)  r.Rotate( RotSpeed, 0);
+                if (_w._game.AutoRotate && !inp.Left && !inp.Right && !inp.Up && !inp.Down)
+                    r.Rotate(0.003f, 0.005f);
+            }
 
             // 레이어 애니메이션 진행
             if (_w._turn is not null)
@@ -513,6 +705,7 @@ public partial class MainWindow : Window
                 if (_w._turn.IsComplete)
                 {
                     _w._cube.RotateLayer(_w._turn.Axis, _w._turn.Layer, _w._turn.Clockwise);
+                    _w._colorInput.RotateLayer(_w._turn.Axis, _w._turn.Layer, _w._turn.Clockwise);
                     if (_w._turnIsHistoryUndo)
                         _w._solver.CommitHistoryUndo(_w._turn.Axis, _w._turn.Layer, _w._turn.Clockwise);
                     else
@@ -552,14 +745,15 @@ public partial class MainWindow : Window
                 }
             }
             _w._solverPanel?.SetScrambling(_w._scrambling);
-            _w._solverPanel?.SetTurning(_w._turn is not null);
+            _w._solverPanel?.SetTurning(_w._turn is not null || IsColorPickerOpen);
             _w._solverPanel?.Refresh();
-            _w._playbackBanner?.Refresh(_w._solver);
-            _w._scramblePanel?.Refresh(_w._scrambling || _w._turn is not null || _w._solver.IsRunning,
+            _w._playbackBanner?.Refresh(_w._solver, IsColorPickerOpen || _w._scrambling || _w._turn is not null && !_w._turnFromSolver);
+            _w._scramblePanel?.Refresh(IsColorPickerOpen || _w._scrambling || _w._turn is not null || _w._solver.IsRunning,
                 _w._scrambling, _w._scrambleCompleted, _w._scrambleTotal, _w._solver.HistoryCount);
-            bool busy = _w._scrambling || _w._turn is not null || _w._solver.IsRunning;
+            bool busy = IsColorPickerOpen || _w._scrambling || _w._turn is not null || _w._solver.IsRunning;
             _w._sizePanel?.Refresh(_w._cube.Size, busy);
             _w._layerPanel?.Refresh(_w._cube.Size, busy);
+            _w._facePeekPanel.Refresh(r.FaceButtonBounds((int)Bounds.Width, (int)Bounds.Height, _w._cube), r.PeekFace, busy);
         }
 
         // ── 렌더 ─────────────────────────────────────────────────────────
@@ -569,10 +763,10 @@ public partial class MainWindow : Window
             if (w < 1 || h < 1) return;
 
             DrawSpaceTunnel(dc, w, h);
-            _w._renderer.Render(dc, (int)w, (int)h, _w._cube, _w._turn);
+            _w._renderer.Render(dc, (int)w, (int)h, _w._cube, _w._turn, _selectedSticker);
             _w._overlay.Draw(dc, (int)w, (int)h, _w._game,
-                _w._renderer.GetDisplayLabel(_w._cube, _w._game.Mode),
-                _w._solver);   // ← SolveController 전달
+                _w._renderer.GetFrontFaceName(),
+                _w._solver, showFrontFace: _w._renderer.PeekFace is null);
         }
 
         // ── 우주 터널 배경 ────────────────────────────────────────────────

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -15,7 +17,6 @@ public sealed class LayerControlPanel : ThemeVariantScope
 {
     private readonly Action<RubikNotation.Move> _turn;
     private readonly StackPanel _rows = new() { Spacing = 5 };
-    private readonly CheckBox _reverse;
     private readonly List<Button> _buttons = new();
     private int _size;
 
@@ -35,9 +36,13 @@ public sealed class LayerControlPanel : ThemeVariantScope
             Text = "층 회전 · 고정면 기준", Foreground = Brushes.White, FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center,
         });
-        _reverse = new CheckBox { Content = "역방향", Foreground = Brushes.White, FontSize = 11, MinHeight = 24 };
-        Grid.SetColumn(_reverse, 1);
-        header.Children.Add(_reverse);
+        var reverseHint = new TextBlock
+        {
+            Text = "우클릭: 역방향", Foreground = Brushes.White, FontSize = 10,
+            VerticalAlignment = VerticalAlignment.Center, MinHeight = 24,
+        };
+        Grid.SetColumn(reverseHint, 1);
+        header.Children.Add(reverseHint);
         content.Children.Add(header);
         content.Children.Add(_rows);
         Child = new Border
@@ -71,8 +76,27 @@ public sealed class LayerControlPanel : ThemeVariantScope
                         Margin = new Thickness(2, 0), Padding = new Thickness(2),
                         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
                     };
-                    ToolTip.SetTip(button, $"{label}: 해당 면에서 {(Math.Abs(coordinates[index]) == cube.Radius ? "바깥" : "안쪽")} 층을 90° 회전");
-                    button.Click += (_, _) => _turn(_reverse.IsChecked == true ? move with { Clockwise = !move.Clockwise } : move);
+                    ToolTip.SetTip(button, $"{label}: 해당 면에서 {(Math.Abs(coordinates[index]) == cube.Radius ? "바깥" : "안쪽")} 층을 90° 회전\n" +
+                        "왼쪽 클릭: 정방향 · 오른쪽 클릭 / Shift+왼쪽 클릭: 역방향");
+                    // Handle each press once; Button.Click remains for keyboard/accessibility activation.
+                    button.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+                    {
+                        if (!button.IsEnabled) return;
+                        var properties = e.GetCurrentPoint(button).Properties;
+                        if (properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed)
+                        {
+                            _turn(move with { Clockwise = !move.Clockwise });
+                            e.Handled = true;
+                        }
+                        else if (properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
+                        {
+                            // A right+left chord has already turned on the right press.
+                            if (!properties.IsRightButtonPressed)
+                                _turn(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? move with { Clockwise = !move.Clockwise } : move);
+                            e.Handled = true;
+                        }
+                    }, RoutingStrategies.Tunnel);
+                    button.Click += (_, _) => _turn(move); // Keyboard/accessibility activation.
                     Grid.SetColumn(button, index);
                     row.Children.Add(button);
                     _buttons.Add(button);
@@ -80,7 +104,6 @@ public sealed class LayerControlPanel : ThemeVariantScope
                 _rows.Children.Add(row);
             }
         }
-        _reverse.IsEnabled = !busy;
         foreach (var button in _buttons) button.IsEnabled = !busy;
     }
 }

@@ -18,18 +18,29 @@ public class SolveController
     private readonly ILocalCubeSolver _localSolver;
     private readonly ILocalCubeSolver _lblSolver;
     private readonly Func<Action, Task> _dispatch;
-    private Queue<(LayerAxis Axis, int Layer, bool Clockwise)>? _solutionQueue;
     private CancellationTokenSource? _cts;
     private long _requestVersion;
     private string _executionLabel = "수순 재생";
-    private PreparedLocalSolution? _preparedLocal;
+    private PlaybackState? _playback;
 
-    private sealed class PreparedLocalSolution(IEnumerable<RubikNotation.Move> moves, string fingerprint, string label)
+    private sealed class PlaybackState(IEnumerable<RubikNotation.Move> moves, string fingerprint, string label,
+        bool requiresSolved, bool history = false)
     {
-        public Queue<RubikNotation.Move> Remaining { get; } = new(moves);
+        public RubikNotation.Move[] Moves { get; } = moves.ToArray();
+        public int Position { get; set; }
+        public int InFlightDirection { get; set; }
+        public bool TurnInFlight => InFlightDirection != 0;
+        public Queue<int> Navigation { get; } = new();
+        public bool AutoPlay { get; set; }
+        public bool Started { get; set; }
+        public bool StopRequested { get; set; }
+        public int HighlightedTurn { get; set; } = -1;
         public string Fingerprint { get; set; } = fingerprint;
-        public bool TurnInFlight { get; set; }
         public string Label { get; } = label;
+        public bool RequiresSolved { get; } = requiresSolved;
+        public bool History { get; } = history;
+        public int ProjectedPosition => Position + InFlightDirection;
+        public int RequestedPosition => ProjectedPosition + Navigation.Sum();
     }
 
     public SolveController(ILocalCubeSolver? localSolver = null, Func<Action, Task>? dispatch = null, ILocalCubeSolver? lblSolver = null)
@@ -56,12 +67,18 @@ public class SolveController
     public string StatusMessage { get; private set; } = "";
     public bool HasHistory => _moveHistory.Count > 0;
     public int HistoryCount => _moveHistory.Count;
-    public bool IsHistoryPlayback { get; private set; }
+    public bool IsHistoryPlayback => _playback?.History == true && IsRunning;
+    public bool ConsumeHistoryOnCommit => _playback is { TurnInFlight: true } playback &&
+        (playback.History ? playback.InFlightDirection > 0 : playback.InFlightDirection < 0);
     public bool HasPending => IsRunning && Step == PipelineStep.Executing &&
-        (_solutionQueue is { Count: > 0 } || _preparedLocal?.Remaining.Count > 0);
-    public bool CanProcess => !IsRunning && _preparedLocal is { TurnInFlight: false } prepared && prepared.Remaining.Count > 0;
-    public int RemainingLocalTurns => _preparedLocal is { } prepared
-        ? prepared.Remaining.Count + (prepared.TurnInFlight ? 1 : 0) : 0;
+        _playback is { } playback && (playback.Navigation.Count > 0 || playback.AutoPlay && playback.ProjectedPosition < playback.Moves.Length);
+    public bool CanProcess => !IsRunning && _playback is { TurnInFlight: false } playback && playback.Position < playback.Moves.Length;
+    public int RemainingLocalTurns => _playback is { } playback ? playback.Moves.Length - playback.Position : 0;
+    public bool HasNavigableSolution => _playback is { Moves.Length: > 0 } || IsHistorySolution && SolutionTurnCount > 0;
+    public bool CanStepBackward => _playback is { } playback && playback.RequestedPosition > 0;
+    public bool CanStepForward => _playback is { } playback ? playback.RequestedPosition < playback.Moves.Length
+        : !IsRunning && IsHistorySolution && SolutionTurnCount > 0;
+    public int HighlightedTurnIndex => _playback?.HighlightedTurn ?? -1;
     public PipelineStep Step { get; private set; } = PipelineStep.None;
     public int Attempt { get; private set; }
     public const int MaxAttempts = 1;
@@ -75,12 +92,13 @@ public class SolveController
     public bool IsHistorySolution { get; private set; }
 
     // 재생 진행: 대기열에서 꺼낸 회전(애니메이션 중인 회전 포함)의 순번과 남은 수.
-    public int PlaybackRemaining => _solutionQueue?.Count ?? _preparedLocal?.Remaining.Count ?? 0;
-    public int PlaybackPosition => Math.Clamp(SolutionTurnCount - PlaybackRemaining, 0, SolutionTurnCount);
-    public bool IsPlaybackPaused => Step == PipelineStep.Ready && PlaybackPosition > 0;
+    public int PlaybackRemaining => SolutionTurnCount - PlaybackPosition;
+    public int PlaybackPosition => Math.Clamp(_playback?.ProjectedPosition ?? 0, 0, SolutionTurnCount);
+    public bool IsPlaybackPaused => Step == PipelineStep.Ready && _playback?.Started == true;
     public bool IsPlaybackVisible => SolutionTurnCount > 0 && (Step == PipelineStep.Executing || IsPlaybackPaused);
     public string ExecutionLabel => _executionLabel;
-    public string PlaybackStageName => SolutionStages.FirstOrDefault(stage => stage.EndTurn >= Math.Max(1, PlaybackPosition))?.Name
+    public string PlaybackStageName => SolutionStages.FirstOrDefault(stage => stage.EndTurn >=
+        (_playback is { TurnInFlight: true } playback ? playback.HighlightedTurn + 1 : Math.Max(1, PlaybackPosition)))?.Name
         ?? SolutionStages.LastOrDefault()?.Name ?? "";
     public string SolutionStatus { get; set; } = "";
 
@@ -112,28 +130,38 @@ public class SolveController
     public void RecordMove(LayerAxis axis, int layer, bool clockwise, bool fromSolver = false)
     {
         _moveHistory.Push((axis, layer, clockwise));
-        if (!fromSolver && _preparedLocal is not null)
+        if (!fromSolver && _playback is not null)
         {
-            _preparedLocal = null;
+            _playback = null;
             Step = PipelineStep.None;
             ReportStatus("큐브가 변경되었습니다. 풀기로 현재 상태의 해법을 다시 계산하세요.");
         }
-        if (UseHistoryMode && !IsRunning) PreviewHistory(reportStatus: false);
+        if (UseHistoryMode && !IsRunning && !fromSolver) PreviewHistory(reportStatus: false);
     }
 
     public void NotifyPlaybackTurnCommitted(CubeNxN cube)
     {
-        if (_preparedLocal is not { TurnInFlight: true } prepared) return;
-        prepared.TurnInFlight = false;
-        prepared.Fingerprint = CubeStateCodec.Fingerprint(cube);
-        if (IsRunning)
+        if (_playback is not { TurnInFlight: true } playback) return;
+        int direction = playback.InFlightDirection;
+        playback.Position += direction;
+        playback.InFlightDirection = 0;
+        playback.Fingerprint = CubeStateCodec.Fingerprint(cube);
+        if (!playback.AutoPlay && playback.Navigation.Count == 0)
         {
-            int done = SolutionTurnCount - RemainingLocalTurns;
+            IsRunning = false;
+            if (playback.Position == playback.Moves.Length) { NotifyComplete(cube); return; }
+            Step = PipelineStep.Ready;
+            string action = playback.StopRequested ? "중지했습니다" : direction < 0 ? "이전 회전으로 되돌림" : "한 회전 진행 완료";
+            ReportStatus($"{action} · {playback.Position}/{SolutionTurnCount}회\n" +
+                "이전·다음으로 이동하거나 처리로 이어서 재생하세요.");
+        }
+        else if (IsRunning)
+        {
+            int done = playback.Position;
             string stage = SolutionStages.FirstOrDefault(s => s.EndTurn > done)?.Name
                 ?? SolutionStages.LastOrDefault()?.Name ?? "해법 재생";
             ReportStatus($"처리 중 · {stage}\n{done}/{SolutionTurnCount}회 회전 완료");
         }
-        if (!IsRunning && prepared.Remaining.Count == 0) _preparedLocal = null;
     }
 
     // Called after the animation commits, including the final in-flight turn after Stop.
@@ -148,7 +176,7 @@ public class SolveController
     public void PreviewHistory(bool reportStatus = true)
     {
         if (IsRunning) return;
-        _preparedLocal = null;
+        _playback = null;
         SolutionStages = Array.Empty<SolveStage>();
         SolutionNotation = RubikNotation.ToNotationString(_moveHistory.Select(move =>
             new RubikNotation.Move(move.Axis, move.Layer, !move.Clockwise)), CubeSize);
@@ -167,9 +195,8 @@ public class SolveController
     {
         if (IsRunning) return;
         if (cube is not null && cube.Size != CubeSize) SetCubeSize(cube.Size);
-        if (UseHistoryMode) { StartHistoryMode(); return; }
-        _preparedLocal = null;
-        _solutionQueue = null;
+        if (UseHistoryMode) { StartHistoryMode(cube); return; }
+        _playback = null;
         if (cube is null)
         {
             Step = PipelineStep.Failed;
@@ -202,7 +229,6 @@ public class SolveController
         SolutionStages = Array.Empty<SolveStage>();
         SolutionTurnCount = 0;
         IsHistorySolution = false;
-        IsHistoryPlayback = false;
         IsRunning = true;
         Step = PipelineStep.Analysis;
         Attempt = 1;
@@ -211,28 +237,26 @@ public class SolveController
         PreparationTask = RunLocalPipelineAsync(snapshot, cube, source, version, lbl);
     }
 
-    private void StartHistoryMode()
+    private void StartHistoryMode(CubeNxN? cube)
     {
-        _preparedLocal = null;
+        if (cube is not null && _playback is { History: true, TurnInFlight: false } existing && existing.Position < existing.Moves.Length)
+        { ProcessSolution(cube); return; }
         if (_moveHistory.Count == 0)
         {
             PreviewHistory();
             return;
         }
-        var queue = new Queue<(LayerAxis, int, bool)>();
-        foreach (var (axis, layer, clockwise) in _moveHistory)
-            queue.Enqueue((axis, layer, !clockwise));
-        _solutionQueue = queue;
-        SolutionNotation = RubikNotation.ToNotationString(queue.Select(move =>
-            new RubikNotation.Move(move.Item1, move.Item2, move.Item3)), CubeSize);
-        SolutionTurnCount = queue.Count;
+        var moves = _moveHistory.Select(move => new RubikNotation.Move(move.Axis, move.Layer, !move.Clockwise)).ToArray();
+        _playback = new PlaybackState(moves, cube is null ? "" : CubeStateCodec.Fingerprint(cube), "기록 복원", false, history: true)
+            { AutoPlay = true, Started = true };
+        SolutionNotation = RubikNotation.ToNotationString(moves, CubeSize);
+        SolutionTurnCount = moves.Length;
         IsHistorySolution = true;
-        IsHistoryPlayback = true;
         _executionLabel = "기록 복원";
         IsRunning = true;
         Step = PipelineStep.Executing;
-        LastRequest = $"이동 기록 {queue.Count}회 역방향 재생";
-        ReportStatus($"기록 {queue.Count}회를 역순으로 복원합니다.");
+        LastRequest = $"이동 기록 {moves.Length}회 역방향 재생";
+        ReportStatus($"기록 {moves.Length}회를 역순으로 복원합니다.");
     }
 
     private async Task RunLocalPipelineAsync(CubeNxN snapshot, CubeNxN liveCube,
@@ -276,12 +300,11 @@ public class SolveController
                     return;
                 }
                 string label = lbl ? "LBL 풀이" : "AlphaCube 풀이";
-                _preparedLocal = new PreparedLocalSolution(moves, CubeStateCodec.Fingerprint(snapshot), label);
+                _playback = new PlaybackState(moves, CubeStateCodec.Fingerprint(snapshot), label, requiresSolved: true);
                 SolutionNotation = result.Moves.Trim();
                 SolutionStages = result.Stages ?? Array.Empty<SolveStage>();
                 SolutionTurnCount = moves.Count;
                 IsHistorySolution = false;
-                IsHistoryPlayback = false;
                 _executionLabel = label;
                 IsRunning = false;
                 Step = PipelineStep.Ready;
@@ -316,47 +339,85 @@ public class SolveController
     public bool ProcessSolution(CubeNxN cube)
     {
         if (IsRunning) return false;
-        if (_preparedLocal is not { TurnInFlight: false } prepared || prepared.Remaining.Count == 0)
+        if (_playback is not { TurnInFlight: false } playback || playback.Position == playback.Moves.Length)
         {
             ReportStatus("먼저 풀기 버튼으로 현재 큐브의 해법을 계산하세요.");
             return false;
         }
         try
         {
-            if (CubeStateCodec.Fingerprint(cube) != prepared.Fingerprint ||
-                !CubeVerifier.VerifySolution(cube, prepared.Remaining))
+            if (!MatchesPlaybackState(cube, playback) || playback.RequiresSolved &&
+                !CubeVerifier.VerifySolution(cube, playback.Moves.Skip(playback.Position)))
                 throw new InvalidOperationException("큐브가 변경되었습니다. 풀기로 현재 상태의 해법을 다시 계산하세요.");
         }
         catch (Exception error)
         {
-            _preparedLocal = null;
+            _playback = null;
             Step = PipelineStep.Failed;
             ReportStatus(error.Message);
             return false;
         }
-        _solutionQueue = null;
-        _executionLabel = prepared.Label;
-        IsHistoryPlayback = false;
+        playback.AutoPlay = true;
+        playback.Started = true;
+        playback.StopRequested = false;
+        playback.Navigation.Clear();
+        _executionLabel = playback.Label;
         IsRunning = true;
         Step = PipelineStep.Executing;
-        ReportStatus($"해법 처리 중 · 남은 {prepared.Remaining.Count}회 회전");
+        ReportStatus($"해법 처리 중 · 남은 {playback.Moves.Length - playback.Position}회 회전");
         return true;
+    }
+
+    public bool RequestPlaybackStep(int direction, CubeNxN cube)
+    {
+        if (direction is not (-1 or 1)) throw new ArgumentOutOfRangeException(nameof(direction));
+        if (_playback is null && !IsRunning && IsHistorySolution && HasHistory)
+        {
+            var moves = _moveHistory.Select(move => new RubikNotation.Move(move.Axis, move.Layer, !move.Clockwise));
+            _playback = new PlaybackState(moves, CubeStateCodec.Fingerprint(cube), "기록 복원", false, history: true);
+        }
+        if (_playback is not { } playback) { ReportStatus("먼저 풀기로 수순을 준비하세요."); return false; }
+        if (!MatchesPlaybackState(cube, playback))
+        {
+            _playback = null; IsRunning = false; Step = PipelineStep.Failed;
+            ReportStatus("큐브가 변경되었습니다. 현재 상태로 수순을 다시 준비하세요.");
+            return false;
+        }
+        int target = playback.RequestedPosition + direction;
+        if (target < 0 || target > playback.Moves.Length) return false;
+        playback.AutoPlay = false;
+        playback.Started = true;
+        playback.StopRequested = false;
+        playback.Navigation.Enqueue(direction);
+        _executionLabel = playback.Label;
+        IsRunning = true;
+        Step = PipelineStep.Executing;
+        ReportStatus(direction < 0 ? "현재 회전 완료 후 이전 회전을 역방향으로 되돌립니다." : "다음 회전을 한 번 진행합니다.");
+        return true;
+    }
+
+    private static bool MatchesPlaybackState(CubeNxN cube, PlaybackState playback)
+    {
+        string current = CubeStateCodec.Fingerprint(cube);
+        if (playback.Fingerprint.Length == 0) playback.Fingerprint = current;
+        return current == playback.Fingerprint;
     }
 
     public bool TryDequeueNext(out LayerAxis axis, out int layer, out bool clockwise)
     {
-        if (IsRunning && Step == PipelineStep.Executing &&
-            _preparedLocal is { TurnInFlight: false } prepared && prepared.Remaining.TryDequeue(out var localMove))
+        if (IsRunning && Step == PipelineStep.Executing && _playback is { TurnInFlight: false } playback)
         {
-            prepared.TurnInFlight = true;
-            (axis, layer, clockwise) = (localMove.Axis, localMove.Layer, localMove.Clockwise);
-            return true;
-        }
-        if (IsRunning && Step == PipelineStep.Executing && _solutionQueue is { Count: > 0 })
-        {
-            var move = _solutionQueue.Dequeue();
-            (axis, layer, clockwise) = move;
-            return true;
+            int direction = playback.Navigation.TryDequeue(out int queued) ? queued
+                : playback.AutoPlay && playback.Position < playback.Moves.Length ? 1 : 0;
+            if (direction != 0)
+            {
+                int index = direction > 0 ? playback.Position : playback.Position - 1;
+                var move = playback.Moves[index];
+                playback.InFlightDirection = direction;
+                playback.HighlightedTurn = index;
+                (axis, layer, clockwise) = (move.Axis, move.Layer, direction > 0 ? move.Clockwise : !move.Clockwise);
+                return true;
+            }
         }
         axis = default; layer = 0; clockwise = false;
         return false;
@@ -364,11 +425,9 @@ public class SolveController
 
     public void NotifyComplete(CubeNxN cube)
     {
-        bool requiresSolved = _preparedLocal is not null;
-        _solutionQueue = null;
-        _preparedLocal = null;
+        bool requiresSolved = _playback?.RequiresSolved == true;
+        if (_playback is { } playback) { playback.AutoPlay = false; playback.Navigation.Clear(); }
         IsRunning = false;
-        IsHistoryPlayback = false;
         bool solved = CubeVerifier.IsSolved(cube);
         Step = solved || !requiresSolved ? PipelineStep.Done : PipelineStep.Failed;
         ReportStatus(solved ? $"✅ {_executionLabel} 완료 · 여섯 면 완성!"
@@ -379,12 +438,12 @@ public class SolveController
     {
         ++_requestVersion;
         _cts?.Cancel();
-        _solutionQueue = null;
-        Step = _preparedLocal?.Remaining.Count > 0 ? PipelineStep.Ready : PipelineStep.None;
+        if (_playback is { } playback)
+        { playback.AutoPlay = false; playback.StopRequested = true; playback.Navigation.Clear(); }
+        Step = _playback is null ? PipelineStep.None : PipelineStep.Ready;
         IsRunning = false;
-        IsHistoryPlayback = false;
-        ReportStatus(_preparedLocal?.Remaining.Count > 0
-            ? $"중지했습니다. 전체 해법은 위에 남아 있습니다.\n처리를 누르면 남은 {_preparedLocal.Remaining.Count}회를 이어서 실행합니다."
+        ReportStatus(_playback is not null
+            ? $"중지했습니다. 전체 해법은 위에 남아 있습니다.\n처리를 누르면 남은 {RemainingLocalTurns}회를 이어서 실행합니다."
             : string.IsNullOrEmpty(SolutionNotation)
             ? "풀이를 중지했습니다. 아직 계산된 해법이 없습니다."
             : "풀이를 중지했습니다. 계산된 전체 해법은 위에 남아 있습니다.");
@@ -403,15 +462,12 @@ public class SolveController
             return;
         }
         bool verified = cube is not null && CubeVerifier.VerifySolution(cube, moves);
-        _preparedLocal = null;
+        _playback = new PlaybackState(moves, cube is null ? "" : CubeStateCodec.Fingerprint(cube), "입력 수순", false)
+            { AutoPlay = true, Started = true };
         SolutionStages = Array.Empty<SolveStage>();
-        var queue = new Queue<(LayerAxis, int, bool)>();
-        foreach (var move in moves) queue.Enqueue((move.Axis, move.Layer, move.Clockwise));
-        _solutionQueue = queue;
         SolutionNotation = notation.Trim();
         SolutionTurnCount = moves.Count;
         IsHistorySolution = false;
-        IsHistoryPlayback = false;
         _executionLabel = "입력 수순";
         IsRunning = true;
         Step = PipelineStep.Executing;
@@ -424,13 +480,11 @@ public class SolveController
     {
         ++_requestVersion;
         _cts?.Cancel();
-        _solutionQueue = null;
-        _preparedLocal = null;
+        _playback = null;
         if (clearHistory) _moveHistory.Clear();
         Step = PipelineStep.None;
         Attempt = 0;
         IsRunning = false;
-        IsHistoryPlayback = false;
         IsHistorySolution = false;
         SolutionTurnCount = 0;
         SolutionStages = Array.Empty<SolveStage>();

@@ -1,0 +1,52 @@
+using System;
+using System.Collections.Generic;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using CubeGame.Avalonia.Render;
+using CubeGame.Avalonia.Scene;
+
+namespace CubeGame.Avalonia.UI;
+
+/// <summary>Four controls surround the cube and unfold each face in its own direction.</summary>
+public sealed class FacePeekPanel : Canvas
+{
+    private readonly Dictionary<FaceDir, Button> _buttons = new();
+    private static readonly IBrush Normal = new SolidColorBrush(Color.FromRgb(31, 47, 68));
+    private static readonly IBrush Active = new SolidColorBrush(Color.FromRgb(26, 106, 145));
+
+    public FacePeekPanel(Action<FaceDir> toggle)
+    {
+        foreach (var face in new[] { FaceDir.Left, FaceDir.Right, FaceDir.Back, FaceDir.Down })
+        {
+            var button = new Button
+            {
+                Content = CubeRenderer.FacePeekName(face), Tag = face,
+                FontSize = 12, Padding = new Thickness(8, 5),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                Background = Normal, Foreground = Brushes.White,
+            };
+            button.Click += (_, _) => toggle(face);
+            ToolTip.SetTip(button, "이 방향으로 면을 약 45도 펼칩니다. 다시 누르면 접힙니다. 펼친 칸을 눌러 색상을 변경하세요.");
+            Children.Add(button); _buttons.Add(face, button);
+        }
+    }
+
+    public void Refresh(IReadOnlyDictionary<FaceDir, Rect> positions, FaceDir? expanded, bool busy)
+    {
+        foreach (var (face, button) in _buttons)
+        {
+            if (!positions.TryGetValue(face, out var bounds)) { button.IsVisible = false; continue; }
+            button.IsVisible = true;
+            SetLeft(button, bounds.X); SetTop(button, bounds.Y);
+            button.Width = bounds.Width; button.Height = bounds.Height;
+            string name = face switch { FaceDir.Left => "왼쪽 L", FaceDir.Right => "오른쪽 R", FaceDir.Back => "뒷면 B", _ => "아래 D" };
+            button.Content = expanded == face ? name + " 접기" : name;
+            AutomationProperties.SetName(button, $"{CubeRenderer.FacePeekName(face)} {(expanded == face ? "접기" : "펼치기")}");
+            button.Background = expanded == face ? Active : Normal;
+            button.IsEnabled = !busy;
+        }
+    }
+}

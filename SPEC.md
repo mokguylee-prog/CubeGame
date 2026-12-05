@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-CubeGame is a C#/.NET 9 desktop application that simulates 3×3, 4×4, and 5×5 Rubik's cubes and presents a "match the face" game. Startup always selects 3×3; left-side buttons select the other sizes. The primary implementation uses Avalonia for cross-platform support; a legacy Windows Forms prototype is also included but not wired into the solution.
+CubeGame is a C#/.NET 9 desktop application that simulates and solves 3×3, 4×4, and 5×5 Rubik's cubes. Startup always selects 3×3; left-side buttons select the other sizes. The primary implementation uses Avalonia for cross-platform support; a legacy Windows Forms prototype is also included but not wired into the solution.
 
 ## 2. Architecture
 
@@ -20,7 +20,7 @@ CubeGame.sln
 MainWindow
   ├── CubeNxN          (Scene)     — N³-cubie grid model, sizes 3–5
   ├── CubeRenderer     (Render)    — 3D projection, view rotation, face sorting
-  ├── GameState        (Game)      — Score, combo, accuracy, target
+  ├── GameState        (Game)      — Idle auto-rotation setting
   ├── Input            (Game)      — Key state tracking
   ├── Overlay          (UI)        — HUD drawing & hit testing
   ├── SolveController  (AI)        — Move recording, undo queue, solve lifecycle
@@ -42,7 +42,7 @@ The direct-solution field and its Paste / Run / Clear buttons use native control
 | `CubeGame.Avalonia.Scene` | `CubeNxN` (N³ cubie array), compatible `Cube3x3` wrapper, `Cubie` (position + 6 sticker colors) |
 | `CubeGame.Avalonia.Render` | `Camera` (dot-product perspective), `CubeRenderer` (view basis, projection, painter's sort), `LayerTurnAnimation` (smoothstep rotation), `ViewState` (serialization DTO) |
 | `CubeGame.Avalonia.UI` | `Overlay`, size/layer/scramble panels, embedded document catalog, LBL / CFOP / reduction help window |
-| `CubeGame.Avalonia.Game` | `GameState` (scoring, combo, accuracy), `Input` (boolean key states), `CubeMode` (enum), `CubeStateStore` (JSON persistence) |
+| `CubeGame.Avalonia.Game` | `GameState` (idle auto-rotation), `Input` (boolean key states), `CubeStateStore` (JSON persistence) |
 | `CubeGame.Avalonia.AI` | `SolveController` (exclusive methods, committed history, inverse preview, prepared queue), `LocalCubeSolver`, `LblCubeSolver`, `LayerByLayerSolver`, `ReductionSolver`, verification, state codec, native `CubeSolvePanel` |
 | `CubeGame.Avalonia.Math` | `Vector3` (custom 3D vector struct) |
 
@@ -54,7 +54,7 @@ Each cubie stores:
 - **Grid position** `(GX, GY, GZ)` in `{-1,0,1}` for 3×3, `{-3,-1,1,3}` for 4×4, or `{-2,-1,0,1,2}` for 5×5. Even sizes use odd coordinates to avoid floating-point layer identities.
 - **Sticker colors** `Color[6]` indexed by `FaceDir` enum: `Right, Left, Up, Down, Front, Back`
 
-Initial colors:
+Internal coordinate-reference colors (used by the model/codec and Python agreement tests; GUI initialization/reset uses `CubeColorScheme.ResetForPlay` to legally reorient this reference to white U, orange F, green R):
 | Face  | Color |
 |-------|-------|
 | Right | Red   |
@@ -80,7 +80,7 @@ Interior (non-surface) faces are transparent.
 ### 4.1 View Basis
 
 `CubeRenderer` maintains three orthonormal basis vectors `(_viewX, _viewY, _viewZ)`.
-Initial orientation: `RotateX(-0.35)` then `RotateY(0.55)`, producing an isometric-like view.
+The default/reset basis applies X −0.60, Y +0.47, then Z −0.19 radians. The front remains dominant; its top edge slopes down to the right and its left edge leans right toward the bottom. GUI reset uses the physical holding reference: white U, yellow D, orange F, green R, blue L, red B. Reset applies a whole-cube negative Y quarter turn to the canonical model. A missing `ReferenceVersion` identifies legacy saves; if their center groups match yellow U/red F/green R, loading applies a whole-cube X half turn and rotates confirmed input coordinates with it, then resets the view angle while preserving zoom. New saves record `ReferenceVersion = 1`, preventing repeated migration. Mixed or other center frames remain unchanged. Reset restores 100% zoom and disables idle auto-rotation. LBL's orientation turns are included at the start of its displayed solution.
 
 ### 4.2 Projection
 
@@ -95,11 +95,16 @@ Per frame for all N³ cubies:
 
 ### 4.3 Camera
 
-`Camera` is positioned at `(0, 0, -6)` looking at `(0, 0, 0)` with a simple dot-product projection:
+`Camera` is positioned at `(0, 0, -6)` looking at `(0, 0, 0)` with a dot-product perspective projection:
 ```
-projected = screenCenter + (vertex.X / vertex.Z * focalLength, vertex.Y / vertex.Z * focalLength)
+depth = Dot(world - Position, Forward)
+scale = Min(width, height) * 0.1232 * Zoom
+perspective = Distance(Position, Target) / depth
+screenX = CenterX + Dot(world - Position, Right) * scale * perspective
+screenY = CenterY - Dot(world - Position, Up) * scale * perspective
 ```
-where `focalLength = screenHeight / tan(FOV/2)`.
+
+Camera up is `Cross(Forward, Right)`, so world +Y projects upward and face notation has the physical clockwise sense. `ViewState.ProjectionVersion = 1` identifies this convention. Older saved view bases reset to the new default while retaining zoom and all cube stickers. Screen-relative keyboard layer selection follows the corrected up direction; fixed-face buttons and solution notation continue to use the model's U/D/F/B/R/L coordinates.
 
 ### 4.4 Animation
 
@@ -111,9 +116,37 @@ The `Angle` property returns `EaseInOut(progress) * π/2`.
 
 ### 4.5 Mouse view rotation
 
-Right-button press in the central cube viewport captures the pointer. Pointer motion rotates the existing view basis by 0.008 radians per logical pixel (vertical pitch and horizontal yaw), without changing facelets, prepared solutions, or move history. Dragging stops idle auto-rotation. Release or capture loss ends the drag and saves the changed view. Right clicks on the drawn HUD do not invoke left-click actions.
+Right-button press in the central cube viewport captures the pointer. Pointer motion rotates the existing view basis by 0.008 radians per logical pixel: pitch is `-deltaY` and yaw is `-deltaX`. Vertical drag direction is inverted at the user's request. Facelets, prepared solutions, and move history are unchanged. Dragging stops idle auto-rotation. Release or capture loss ends the drag and saves the changed view. Right clicks on the drawn HUD do not invoke left-click actions.
 
-## 5. Game Loop
+Mouse-wheel input in that viewport scales the projection by `1.12^deltaY`, clamped to 40–250%, without changing camera orientation or cube state. Native text panels retain their own scrolling. A footer shows the current percentage. Zoom is saved in `ViewState` per cube size, with writes delayed until 250 ms after the last wheel event. Older saves default to 100%; Reset cube resets zoom to 100%.
+
+### 4.6 Hidden-face inspection
+
+`FacePeekPanel` is a transparent full-window canvas with four native buttons positioned around the projected cube: L to the left, R to the right, B above, D below. The buttons retain their fixed face meanings at every view angle. Clicking opens that face in the same screen direction over 240 ms, using a smoothstep hinge rotation ending at 45 degrees (horizontal axis for U/D, vertical for side faces). Reflow reserves distinct body, face and button rectangles inside the central viewport. Side faces open beside the cube; B opens above and D below. Active side controls sit above their flap; B/D controls remain outside their flap. The main cube fits only when needed, and the saved view basis and zoom remain unchanged.
+
+`CubeFaceLayout` defines row/column to actual cubie mapping for both `CubeStateCodec` and the unfolded view. D starts at its F-adjacent row; side faces are read directly from outside. Expanded polygons draw after the body and use the same reverse-order rounded-polygon picking. Hits retain the original `Cubie` and fixed `FaceDir`, so the existing color picker/constraint engine edit the correct sticker. Centers remain locked. Tests check all facelets on sizes 3–5, zoom/window extremes, nonoverlapping button/body/flap bounds, requested directions, native button toggling and independent LBL replay after an edit.
+
+The same face button or Escape folds the face. Actual turns, reset, size changes, scrambling and solving fold it too. Controls are disabled during cube actions or an open picker. Opening stops idle rotation. Expansion is temporary UI state and is not persisted.
+
+On selection of 4×4/5×5, `CubeColorScheme.AlignForPlay` searches the 24 proper whole-cube orientations of uniform center groups and applies the orientation with white U/orange F/green R. This also handles existing canonical-reference saves whose ReferenceVersion is already 1. Mixed centers and all sticker colors remain untouched; the viewing angle resets while the saved zoom is retained. 3×3 keeps its existing saved orientation.
+
+### 4.7 Piece color editing
+
+Left-clicking a visible sticker while idle uses the renderer's same projected, inset, rounded polygons in reverse painter order to identify the clicked cubie and face. Gaps and hidden faces are excluded. A yellow outline marks the target and `StickerColorPicker` displays six native color buttons beside the click, pausing idle rotation. The picker is a topmost child of the main layout and stays within the cube viewport. View keys and action panels are blocked while it is open. Escape, its close button, or a click outside closes the picker.
+
+For 3×3, `CubeColorInput` retains only explicitly chosen non-center facelets as constraints. Choosing the displayed color confirms it without changing the cube. Choosing a new color for an already confirmed facelet replaces that constraint. All other confirmed facelets remain hard constraints. The picker distinguishes confirmed and automatically completed facelets and exposes per-facelet/all-input release actions, which preserve the current cube.
+
+Each edit builds all eight corner and twelve edge identities from the six current center colors. A consistently handed cyclic ordering admits three proper corner orientations and two edge orientations at each destination, excluding reflected corners. Candidate assignments must satisfy every confirmed facelet. Two dynamic programs track `(used-piece bitmask, orientation sum, permutation parity)` separately for corners and edges. Each identity is used exactly once, corner twists sum to zero modulo three, edge flips sum to zero modulo two, and final corner/edge permutation parity must agree. The cost `64 × changed pieces + changed facelets` first minimizes changed pieces, then changed facelets (at most 48). Deterministic enumeration breaks equal-cost ties. Both orbits are fully planned before atomic application. Impossible edits leave both the cube and all existing input unchanged.
+
+Unspecified facelets are one legal completion, not an assertion about an incompletely described physical cube. No physical reference profile, face-specific companion color, or saved-state replacement is used in this calculation. Tests reconstruct the user's five supplied faces by successive edits in three input orders and obtain the unique sixth face; additional scrambled targets use different center frames and middle-slice turns. Independent LBL replay verifies the resulting states. Invalid single edge flips, corner twists, reflected corners, duplicate colors and odd edge-only swaps are rejected.
+
+Confirmed facelets follow each committed outer/middle turn, including quick scrambling and solver playback. Their coordinates, face directions and colors are persisted with the cube and checked against it on load. Cube reset clears them; view reset preserves them. Genuine color changes clear prepared solutions/history and refresh the state code. A same-color confirmation or constraint release preserves history and saves only the updated annotations.
+
+4×4/5×5 retain generic `CubieColorEditor` same-kind legal three-cycle editing. The previous user-specific lower-layer and companion rules have been removed. Cycle libraries track 24 rigid poses and conjugate verified pure three-cycles with legal layer moves. They cover 3,024 oriented corner cycles, 3,520 central-edge cycles, or 4,048 wing cycles. The 5×5 central-edge base removes accompanying wing cycles. All centers stay fixed. These sizes do not use cumulative facelet constraints.
+
+`CubeStateCodec.DecodeFaces` is a literal full-grid decoder for validation and tools: it checks six faces, dimensions, palette, color counts and distinct odd-size centers without repairing any input. Physical solvability is checked independently. The interactive color picker uses the constraint engine above rather than loading a predetermined decoded state.
+
+## 5. Main Loop & Input
 
 ### 5.1 Tick (16 ms interval)
 
@@ -126,13 +159,11 @@ Right-button press in the central cube viewport captures the pointer. Pointer mo
 6. InvalidateVisual() → triggers Render
 ```
 
-### 5.2 Scoring
+### 5.2 Reserved Buttons
 
-- **Match**: +100 base points
-- **Combo bonus**: combo ≥ 3 → +20, combo ≥ 5 → +50
-- **Miss**: combo resets to 0
-- **Accuracy**: `correct / total × 100%`
-- Target face is randomly chosen from `{Front, Right, Back, Left, Top, Bottom}` after each match.
+The U/L/F clockwise reference overlay above the cube has been removed. The layer controls remain available.
+
+The first former **dummy** rectangle is the drawn **시점 초기화** button. Its left-click handler calls `CubeRenderer.ResetViewAngle`, stops idle auto-rotation, and saves the view. It preserves zoom, all facelets, prepared solver playback, and move history, and does not interrupt an active layer animation. The other two drawn **dummy** buttons have no selection state or input handlers. Scoring, target matching, display-mode state, debug cubie-coordinate labels, and their global Space/R/1/2 shortcuts have been removed.
 
 ### 5.3 Front Face Detection
 
@@ -155,6 +186,8 @@ An optional history mode previews all recorded turns in inverse order without ex
 Local mode exposes three controls: **풀기** computes and independently verifies a solution, ending in `PipelineStep.Ready` without queuing automatic animation; **처리** checks the cube fingerprint and remaining solution, then begins execution; **중지** cancels computation or pauses playback. The prepared local context tracks committed turns, so processing after a stop resumes the remaining moves after the in-flight turn commits. A manual turn, new scramble, reset, or history preview discards the prepared local context. Full solution notation remains separate from remaining moves and status messages.
 
 `SolveMethod.LocalModel / Lbl / History` are mutually exclusive. Changing methods cancels old computation and discards prepared moves while retaining committed history. LBL uses the same preparation, processing, stop/resume, fingerprint checks, and completion verification as AlphaCube. Its solve button does not depend on model setup state; the install/download box is shown only in local-model mode. The playback banner includes the current phase and sits below the help button between the left and right panels.
+
+Playback retains an immutable move array and committed cursor for model, LBL, manual, and history sequences. **Previous / Next** queue single-quarter-turn commands; they stop automatic playback after the current animation commits, then animate the requested inverse/forward turn. Completion retains the array for backward navigation. Every commit updates the cursor and state fingerprint. Ordinary backward navigation consumes the preceding forward history entry, while backward navigation through an inverse-history sequence restores that original entry. The full notation never changes during navigation. `TokenSpans` maps quarter-turn indices onto original character ranges, so both halves of `R2` highlight the same token. The read-only solution TextBox uses persistent bright yellow selection with black foreground, including while unfocused or paused, and moves its caret to keep the current token visible.
 
 ### Scramble controls and help
 
@@ -187,6 +220,7 @@ Tests replay and check all seven boundaries for 360 random 3×3 states and 20 st
 `CubeStateStore` saves/loads cube state via `System.Text.Json` under `Environment.SpecialFolder.LocalApplicationData` (`~/Library/Application Support/CubeGame/cube-state.json` on this Mac; typically `~/.local/share/CubeGame/cube-state.json` on Linux):
 - All N³ cubie positions and sticker colors, with a validated size field
 - View basis angles (9 floats in `ViewState`)
+- Version 3 adds explicitly confirmed 3×3 facelets. Legacy files load with no input constraints; stale/invalid annotations are discarded without discarding the cube.
 - Saved on every completed layer turn and on app close. Startup loads the legacy `cube-state.json` for default size 3. Sizes 4 and 5 use `cube-state-4.json` and `cube-state-5.json` and load on selection. Version 1 files without a size remain compatible with 3×3.
 
 ## 8. Build & Run Requirements
@@ -213,17 +247,17 @@ dotnet run --project CubeGame.Avalonia
 | Input | Action |
 |---|---|
 | ← → ↑ ↓ | Rotate camera |
+| Left click on an edge/corner sticker | Edit that piece through a legal three-piece cycle; centers stay fixed |
 | Right-button drag in cube viewport | Rotate camera with pointer capture; release to stop |
+| Mouse wheel in cube viewport | Zoom in/out; current percentage shown below the cube |
 | 3×3 / 4×4 / 5×5 buttons | Select size when idle; startup defaults to 3×3 |
-| Layer buttons / 역방향 | Fixed-face individual outer/inner layer turns / inverse |
+| Layer buttons | Fixed-face individual turns; left click normally, right click or Shift+left click for the inverse; a right+left chord fires only once on right press |
 | U / I / O | Top / Middle / Bottom layer (Y-axis, resolved to screen-aligned axis) |
 | J / K / L | Left / Center / Right layer (X-axis, resolved to screen-aligned axis) |
 | Shift + layer key | Reverse rotation direction |
 | T | Toggle auto-rotation |
-| Space | Check front face match |
-| 1 / NumPad1 | Standard cube display mode |
-| 2 / NumPad2 | Current cube display mode (shows cubie coordinate) |
-| R | Reset score / combo |
+| 시점 초기화 | Reset only the viewing angle; keep facelets, zoom, prepared playback, and move history |
+| dummy buttons | Two reserved positions for future controls; no action |
 | H | Open LBL / CFOP / reduction help |
 | Escape | Exit |
-| Mouse click | All HUD buttons clickable |
+| Mouse click | Active HUD buttons respond; dummy placeholders have no action |

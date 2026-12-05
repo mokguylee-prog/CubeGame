@@ -62,18 +62,23 @@ public class NxNTests
                 foreach (var move in ScrambleSettings.CreateMoves(12, new Random(size), size))
                     cube.RotateLayer(move.Axis, move.Layer, move.Clockwise);
                 fingerprints[size] = CubeStateCodec.Fingerprint(cube);
-                CubeStateStore.Save(cube, new CubeRenderer(), directory);
+                var renderer = new CubeRenderer();
+                renderer.ZoomByWheel(size);
+                CubeStateStore.Save(cube, renderer, directory);
             }
             var legacyPath = Path.Combine(directory, "cube-state.json");
             var legacy = JsonNode.Parse(File.ReadAllText(legacyPath))!.AsObject();
             legacy.Remove("Size");
+            legacy["View"]!.AsObject().Remove("Zoom");
             legacy["Version"] = 1;
             File.WriteAllText(legacyPath, legacy.ToJsonString());
             foreach (int size in new[] { 3, 4, 5 })
             {
                 var restored = new CubeNxN(size);
-                Assert.True(CubeStateStore.Load(restored, new CubeRenderer(), directory));
+                var renderer = new CubeRenderer();
+                Assert.True(CubeStateStore.Load(restored, renderer, directory));
                 Assert.Equal(fingerprints[size], CubeStateCodec.Fingerprint(restored));
+                Assert.Equal(size == 3 ? 1f : (float)Math.Pow(1.12, size), renderer.Zoom, precision: 5);
             }
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
@@ -107,6 +112,7 @@ public class NxNTests
         {
             cube.RotateLayer(axis, layer, clockwise);
             solver.CommitHistoryUndo(axis, layer, clockwise);
+            solver.NotifyPlaybackTurnCommitted(cube);
         }
         solver.NotifyComplete(cube);
         Assert.Equal(0, solver.HistoryCount);

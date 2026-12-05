@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Avalonia.Media;
+using CubeGame.Avalonia.AI;
 using CubeGame.Avalonia.Render;
 using CubeGame.Avalonia.Scene;
 
@@ -21,20 +22,24 @@ public static class CubeStateStore
         return Path.Combine(dir, size == 3 ? "cube-state.json" : $"cube-state-{size}.json");
     }
 
-    public static void Save(CubeNxN cube, CubeRenderer renderer, string? directory = null)
+    public static void Save(CubeNxN cube, CubeRenderer renderer, string? directory = null, CubeColorInput? colorInput = null)
     {
         var data = new CubeSaveData
         {
             Size = cube.Size,
+            ReferenceVersion = 1,
             View = renderer.CaptureView(),
-            Cubies = cube.AllCubies.Select(CubieSaveData.FromCubie).ToList()
+            Cubies = cube.AllCubies.Select(CubieSaveData.FromCubie).ToList(),
+            ConfirmedStickers = colorInput?.Confirmed.Select(s => new StickerSaveData
+                { X = s.X, Y = s.Y, Z = s.Z, Face = s.Face, Color = s.Color.ToUInt32() }).ToList() ?? []
         };
 
         File.WriteAllText(SavePath(cube.Size, directory), JsonSerializer.Serialize(data, Options));
     }
 
-    public static bool Load(CubeNxN cube, CubeRenderer renderer, string? directory = null)
+    public static bool Load(CubeNxN cube, CubeRenderer renderer, string? directory = null, CubeColorInput? colorInput = null)
     {
+        colorInput?.Clear();
         if (!File.Exists(SavePath(cube.Size, directory))) return false;
 
         try
@@ -45,6 +50,16 @@ public static class CubeStateStore
 
             cube.Restore(data.Cubies.Select(c => c.ToCubie()));
             renderer.RestoreView(data.View);
+            if (colorInput is not null)
+            {
+                try { colorInput.Restore(cube, data.ConfirmedStickers.Select(s =>
+                    new CubeColorInput.Sticker(s.X, s.Y, s.Z, s.Face, Color.FromUInt32(s.Color)))); }
+                catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+                { colorInput.Clear(); } // Keep the cube if an old/corrupt input annotation cannot be restored.
+            }
+            if (data.ReferenceVersion == 0 && CubeColorScheme.AlignLegacyReference(cube,
+                (axis, layer, clockwise) => colorInput?.RotateLayer(axis, layer, clockwise)))
+                renderer.ResetViewAngle();
             return true;
         }
         catch
@@ -55,10 +70,22 @@ public static class CubeStateStore
 
     private sealed class CubeSaveData
     {
-        public int Version { get; set; } = 2;
+        public int Version { get; set; } = 3;
+        // Missing in previous saves with yellow U/red F/green R.
+        public int ReferenceVersion { get; set; }
         public int Size { get; set; } = 3;
         public ViewState? View { get; set; }
         public List<CubieSaveData> Cubies { get; set; } = [];
+        public List<StickerSaveData> ConfirmedStickers { get; set; } = [];
+    }
+
+    private sealed class StickerSaveData
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Z { get; set; }
+        public FaceDir Face { get; set; }
+        public uint Color { get; set; }
     }
 
     private sealed class CubieSaveData

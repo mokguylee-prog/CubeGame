@@ -4,14 +4,14 @@
 
 CubeGame is a C#/.NET 9 desktop cube game prototype. The active app is the Avalonia project in `CubeGame.Avalonia`; `CubeGame.sln` currently includes only that project. A WinForms prototype also exists in `CubeGame.WinForms`, but it is not wired into the solution.
 
-The Avalonia app renders a 3x3 cube manually with `DrawingContext`, handles keyboard input, and overlays score/target/help text. The intended game loop is: rotate the cube with arrow keys, press Space to match the currently visible face against the target, reset with `R`, toggle help with `H`, and exit with Escape.
+The Avalonia app renders cubes manually with `DrawingContext`, handles keyboard input, and overlays cube controls and help. Rotate the view with arrow keys, turn individual layers, scramble or solve the cube, reset with **Reset cube**, open help with `H`, and exit with Escape. The old scoring game and Standard/Current display modes have been removed. The first former dummy is **시점 초기화**; the other two remain inert placeholders.
 
 ## Important Paths
 
 - `CubeGame.sln`: solution file for the Avalonia app.
 - `CubeGame.Avalonia/`: primary cross-platform desktop app.
 - `CubeGame.Avalonia/MainWindow.cs`: window setup, timer loop, keyboard dispatch, render surface.
-- `CubeGame.Avalonia/Game/`: input and score state.
+- `CubeGame.Avalonia/Game/`: input, auto-rotation, scrambling, and saved state.
 - `CubeGame.Avalonia/Scene/`: cubie and 3x3 cube model.
 - `CubeGame.Avalonia/Render/`: camera/projection and cube renderer.
 - `CubeGame.Avalonia/UI/`: overlay drawing.
@@ -39,11 +39,17 @@ VS Code is configured with `.vscode/tasks.json` and `.vscode/launch.json` for th
 - This folder is the git repository for https://github.com/mokguylee-prog/CubeGame (`main`).
 - `README.md` (user guide) and `SPEC.md` (technical spec) describe current behavior; keep them in sync with code changes.
 - `dotnet build CubeGame.sln` currently succeeds.
-- The Avalonia app has two display modes: `Standard cube` focuses on normal 3x3 Rubik's cube face names, and `Current cube` also shows the currently frontmost cubie coordinate for debugging.
-- The cube uses the common color pairing: white/yellow, red/orange, and green/blue. The initial visible front face is green.
+- The cube always displays the front face name. **시점 초기화** in the first former dummy position resets only orientation and stops auto-rotation, preserving colors, zoom, prepared solutions, and move history. Two inert `dummy` buttons retain the remaining former layout. Global Space/R/1/2 scoring and display-mode shortcuts have been removed.
+- The cube uses the common color pairing: white/yellow, red/orange, and green/blue. GUI initialization/reset uses the user's physical holding reference: white U, orange F (visible left-hand face), green R, yellow D, blue L, red B. The lower-level `CubeNxN.Reset` retains its original solver/codec reference. ResetForPlay uses a legal whole-cube Y turn. Previous saves without ReferenceVersion and matching yellow U/red F/green R are reoriented with a whole-cube X half turn, including confirmed inputs, once on load; zoom is retained. Camera up is corrected to world +Y; do not reintroduce the old upside-down projection.
 - The app models 3×3, 4×4, and 5×5 cubes (`Scene/CubeNxN`, `Cube3x3` is the 3×3 compatibility type). Every outer and inner layer turn updates cubie positions and sticker orientation.
 - Solving: local AlphaCube (3×3, plus `ai/reduction.py` for 4×4/5×5), model-free C# LBL (`AI/LblCubeSolver`), and move-history reversal. The model and Python environment are not in git; the app can download them.
 - Layer turns animate visually first, then commit the cube state at the end of the 90-degree turn.
+- Left-clicking a non-center sticker opens the six-color picker. 3×3 uses `AI/CubeColorInput`: remember explicitly chosen facelets (including same-color confirmations), complete all other facelets by exact piece-assignment DP with corner twist/edge flip sums and matching corner/edge parity, minimizing changed pieces then stickers. Reject impossible edits atomically. Do not infer a physical cube uniquely from incomplete input or reintroduce user-specific lower-layer/companion color overrides. User-provided full faces are regression data only, not production presets.
+- Input conditions follow committed turns (including quick scrambling/playback), persist with cube state, and can be released per sticker or all at once without changing current colors. Cube reset clears conditions; view reset preserves them. Actual color changes invalidate solutions/history; same-color confirmation does not. 4×4/5×5 retain generic legal same-kind three-cycles in `CubieColorEditor`, without accumulated constraints. All centers remain locked; do not restore whole-palette recoloring. `Scene/CubeColorScheme` retains private reset orientation only.
+- Right-button view dragging uses negative vertical pitch (`-deltaY`) and negative horizontal yaw (`-deltaX`); retain the user's inverted vertical preference.
+- The U/L/F clockwise reference overlay above the cube has been removed at the user's request. Keep the existing layer controls.
+- `FacePeekPanel` places fixed L/R/B/D controls left/right/above/below the cube. `CubeRenderer.FacePeek` unfolds each face in that direction at 45 degrees, sharing `CubeFaceLayout` with the codec. Keep body, flap and controls separate and preserve model, input conditions, view basis, zoom and history. Fold on actual cube actions. Do not restore the upper row of hidden-face buttons or removed clockwise labels.
+- Selecting 4×4/5×5 aligns uniform center groups by proper whole-cube rotations to white U/orange F/green R and resets only the view angle. Existing canonical-reference saves also need this alignment. Preserve arrangements and leave mixed centers untouched; never recolor them to force the initial reference.
 
 ## Coding Notes
 

@@ -6,13 +6,12 @@ A .NET 9 desktop Rubik's cube game built with Avalonia, with a local pretrained 
 
 ## Gameplay
 
-The app starts with a 3×3 cube. Select **3×3 / 4×4 / 5×5** with the buttons on the left. Rotate the view with arrow keys, turn individual layers with the left-side buttons, and press **Space** when the visible front face matches the target. Choose **고정 회전** or **랜덤 회전**, then click **회전으로 섞기** (animated) or **Quick 섞기** (instant). Select **로컬 모델로 풀기**, click **풀기** to calculate a solution, and **처리** to execute it. Move history is optional.
+The app starts with a 3×3 cube. Select **3×3 / 4×4 / 5×5** with the buttons on the left. Rotate the view with arrow keys and turn individual layers with the left-side buttons. Choose **고정 회전** or **랜덤 회전**, then click **회전으로 섞기** (animated) or **Quick 섞기** (instant). Select **로컬 모델로 풀기**, click **풀기** to calculate a solution, and **처리** to execute it. Move history is optional.
 
 ## Features
 
 - 3D isometric cube rendered manually with `DrawingContext` (no OpenGL)
 - Real-time layer turn animation with ease-in-out
-- Match detection, combo scoring, accuracy tracking
 - AlphaCube small pretrained neural model with CPU / Apple Silicon MPS inference
 - Model-free C# LBL solver, with seven verified teaching phases and phase names during playback
 - 4×4 and 5×5 reduction: centers, edge pairing, parity correction, then an AlphaCube or LBL 3×3 finish
@@ -69,6 +68,8 @@ Selecting **기록 역순으로 풀기** immediately previews the inverse sequen
 
 **해법 수순** has its own selectable, scrollable text field and copy button. Stopping or completing playback keeps the full sequence for the state at the start of that solve; progress and stop messages appear below it. Starting a new local solve or resetting the cube clears the old sequence.
 
+The currently processed notation token is marked with bright yellow background and black text, with the display following that token. The highlight stays visible when the solution field is unfocused or playback is paused. The upper **◀ 이전 / 다음 ▶** buttons move one 90° turn backward or forward. Backward executes the inverse of the preceding turn. During automatic playback, a button finishes the in-flight turn before stepping and pausing. Half-turn tokens such as `R2` remain marked across their two quarter turns. You can step backward after completion and use **처리** to continue from the current position. Navigation preserves the original full notation and maintains move history in both directions.
+
 Copying **해법 수순** writes the full sequence to the system clipboard and fills **솔루션 직접 입력** on the left. The input panel also has **붙여넣기 / ▶ 실행 / 지우기** buttons. **붙여넣기** replaces the input with clipboard text; normal `⌘V` / `Ctrl+V` remains available inside the field. Pasting does not execute turns until **▶ 실행** is clicked.
 
 ## LBL solving without a model
@@ -94,6 +95,8 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 
 `QuickScrambleTests` check that instant scrambling equals turn-by-turn scrambling on 3×3–5×5 and keeps a reversible history. `SolverTests` also check the playback banner counts (current / total / remaining) across stop and resume.
 
+`LayerControlTests` send real pointer events through the headless Avalonia window for every layer on sizes 3–5, checking normal/inverse restoration, Shift+click, right+left chords in both release orders, busy controls, and keyboard activation. `ViewResetTests` check the reference front/top/right view, projected edge slopes, and 100% reset zoom.
+
 `LblSolverTests` require no model. They solve 360 random 3×3 states and 20 states each for 4×4 and 5×5, check every LBL phase boundary, exercise parity, and cover explicit processing, stop/resume, exclusive mode selection, stale calculations, and impossible-state rejection.
 
 ## Controls
@@ -101,18 +104,42 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 | Key           | Action                     |
 |---------------|----------------------------|
 | Arrow keys    | Rotate camera view         |
-| Right-button drag on cube view | Rotate the view without changing facelets or move history |
+| Left click on an edge/corner sticker | Change that piece using a legal cycle of matching pieces; all centers stay fixed |
+| Right-button drag on cube view | Rotate the view with inverted vertical motion, without changing facelets or move history |
+| Mouse wheel over cube view | Zoom in/out (40–250%); saves separately per cube size; Reset cube returns to 100% |
 | 3×3 / 4×4 / 5×5 buttons | Select cube size; startup defaults to 3×3 |
-| Layer buttons | Turn the labeled fixed-face layer; **역방향** reverses direction |
+| Layer buttons | Left click: normal turn; right click or Shift+left click: inverse turn (one turn per click) |
 | `U` `I` `O`   | Top / Middle / Bottom layer|
 | `J` `K` `L`   | Left / Center / Right layer|
 | `Shift`+layer | Reverse direction          |
 | `T`           | Toggle auto-rotation       |
-| `Space`       | Match front face to target |
-| `R`           | Reset score                |
-| `1` / `2`     | Display mode: standard face names / current cubie coordinate (debug) |
+| 시점 초기화 | Restore the reference viewing angle, keeping colors, zoom, solution, and move history; stops auto-rotation |
+| `dummy` buttons | Two reserved positions for future controls; no action |
 | `H`           | Open LBL / CFOP / reduction help |
 | `Escape`      | Exit                       |
+
+**Reset cube** matches the user's physical cube: white up (U), yellow down (D), orange front (F, the visible left-hand face), green right (R), blue left (L), and red back (B). The reset angle shows the upper, front, and right faces at 100% zoom and turns idle auto-rotation off. Older saves using yellow U/red F/green R are turned as a whole into the new reference on first load, retaining the arrangement, confirmed inputs and zoom. Hold the real cube in the same orientation before following a solution. `U/F/R` refer to fixed face positions, rather than permanently named colors. Viewing from another angle does not rename those faces. Any whole-cube orientation turns required by LBL are included in its displayed sequence.
+
+The first former **dummy** button is now **시점 초기화**: it restores only the reference viewing angle and stops auto-rotation, retaining the current color arrangement, zoom, prepared solution, and move history. The other two buttons remain **dummy** positions reserved for future controls. The former Standard/Current display-mode switch, Select scoring game, and associated global Space/R/1/2 shortcuts have been removed. The cube always shows its front face name below the view.
+
+큐브 위의 U·L·F 시계방향 안내 레이블은 제거했습니다. 층 회전은 왼쪽의 고정면 기준 버튼으로 조작합니다.
+
+**면 펼쳐 보기:** 큐브를 중심으로 **왼쪽 L / 오른쪽 R / 위쪽 뒷면 B / 아래쪽 아랫면 D** 버튼이 각각 놓입니다. 버튼을 누르면 해당 방향으로 면이 약 45도 펼쳐집니다. 펼친 칸을 클릭하면 본체와 같은 색상 선택창이 열리고, 같은 실제 조각에 색상 입력이 적용됩니다. 면의 좌우·위아래는 각 고정 면을 정면에서 보는 상태 코드 순서이며, 아랫면은 앞면에 붙은 줄부터 읽습니다. 가운데 칸은 계속 고정됩니다.
+
+같은 면 버튼을 다시 누르거나 **Esc**로 접습니다. 열린 면과 버튼이 겹치지 않도록 본체와 펼친 면을 해당 방향의 공간에 맞춰 표시합니다. 펼치기는 큐브 상태·입력 조건·해법·회전 기록을 바꾸지 않습니다. 층 회전·섞기·풀이·초기화를 시작하면 펼친 면은 닫힙니다.
+
+**4×4·5×5 초기 보기:** 크기를 선택할 때 저장된 균일한 센터를 큐브 전체 회전으로 흰색 위·주황색 앞·녹색 오른쪽에 맞추고 기본 보는 각도를 적용합니다. 조각 배치는 유지하며, 섞인 센터는 색을 강제로 바꾸지 않습니다.
+
+
+**3×3 조각 색상 입력:** 모서리 또는 꼭짓점의 한 칸을 왼쪽 클릭하고 색을 고릅니다. 직접 지정한 칸은 입력 조건으로 기억하며, 이후 다른 칸을 바꿔도 유지합니다. 같은 색을 다시 선택해도 그 칸을 직접 지정한 것으로 확정합니다. 가운데 기준색은 고정입니다.
+
+색을 선택할 때마다 코너 8개·모서리 12개의 실제 색 조합과 방향, 조각 중복 여부, 코너 꼬임 합, 모서리 뒤집힘 합, 코너와 모서리의 교환 홀짝을 함께 계산합니다. 모든 입력을 만족하는 배치 중 현재와 달라지는 조각 수, 다음으로 달라지는 색 칸 수가 가장 적은 배치를 적용합니다. 정해 놓은 실물 배치나 특정 위치의 색을 강제로 맞추는 규칙은 없습니다.
+
+**한 칸만 지정하면 실물 전체가 유일하게 결정되지는 않습니다.** 직접 지정하지 않은 칸은 가능한 배치 중 하나를 보여줍니다. 실물과 다른 칸이 있으면 그 칸도 지정하세요. 이전 입력과 함께 성립할 수 없는 색은 적용하지 않고 안내를 표시합니다. 잘못 입력한 칸은 다시 지정하거나, 선택창의 **이 칸 입력 해제 / 입력 조건 전체 해제**로 조건을 해제합니다. 조건 해제만으로 현재 색상은 바뀌지 않습니다.
+
+직접 지정한 칸의 수와 선택한 칸의 입력 여부를 색상 선택창에서 확인할 수 있습니다. 지정 조건은 회전하는 조각을 따라 이동하고 앱 재실행 후에도 복원됩니다. **Reset cube**는 큐브와 입력 조건을 함께 초기화하며, **시점 초기화**는 색상과 입력 조건을 유지합니다. 실제 색상 변화가 있을 때만 이전 해법·회전 기록을 초기화합니다. 선택창을 닫으면 변경하지 않습니다. 회전·섞기·풀이 중에는 편집할 수 없습니다.
+
+4×4·5×5는 기존의 합법적인 같은 종류 조각 3순환 편집을 사용합니다. 누적 입력 조건 방식은 현재 3×3에 적용됩니다. 모든 크기에서 가운데 조각은 고정하며, 면 전체의 색을 바꾸지 않습니다.
 
 ## 큐브 상태 입력 검증 기록 (Kociemba)
 

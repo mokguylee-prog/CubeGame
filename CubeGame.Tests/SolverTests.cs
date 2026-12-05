@@ -145,9 +145,12 @@ public class SolverTests
         Assert.Equal(3, solver.SolutionTurnCount);
         for (int turn = 1; turn <= 3; turn++)
         {
-            Assert.True(solver.TryDequeueNext(out _, out _, out _));
+            Assert.True(solver.TryDequeueNext(out var axis, out int layer, out bool clockwise));
             Assert.Equal(turn, solver.PlaybackPosition);
             Assert.Equal(3 - turn, solver.PlaybackRemaining);
+            cube.RotateLayer(axis, layer, clockwise);
+            solver.CommitHistoryUndo(axis, layer, clockwise);
+            solver.NotifyPlaybackTurnCommitted(cube);
         }
     }
 
@@ -255,6 +258,7 @@ public class SolverTests
         {
             cube.RotateLayer(axis, layer, clockwise);
             solver.CommitHistoryUndo(axis, layer, clockwise);
+            solver.NotifyPlaybackTurnCommitted(cube);
             turns++;
         }
         Assert.Equal(1, turns);

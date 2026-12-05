@@ -39,6 +39,7 @@ public class QuickScrambleTests
         {
             cube.RotateLayer(axis, layer, clockwise);
             solver.CommitHistoryUndo(axis, layer, clockwise);
+            solver.NotifyPlaybackTurnCommitted(cube);
         }
         Assert.True(CubeVerifier.IsSolved(cube));
         Assert.Equal(0, solver.HistoryCount);

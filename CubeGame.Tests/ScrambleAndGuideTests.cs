@@ -61,6 +61,7 @@ public class ScrambleAndGuideTests
         solver.StopSolving();
         cube.RotateLayer(axis, layer, clockwise);
         solver.CommitHistoryUndo(axis, layer, clockwise);
+        solver.NotifyPlaybackTurnCommitted(cube);
         Assert.Equal(5, solver.HistoryCount);
         Assert.Equal(fullSolution, solver.SolutionNotation);
         Assert.False(solver.HasPending);
@@ -149,6 +150,7 @@ public class ScrambleAndGuideTests
         {
             cube.RotateLayer(axis, layer, clockwise);
             solver.CommitHistoryUndo(axis, layer, clockwise);
+            solver.NotifyPlaybackTurnCommitted(cube);
         }
         solver.NotifyComplete(cube);
     }

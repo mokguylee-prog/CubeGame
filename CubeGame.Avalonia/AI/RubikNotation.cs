@@ -9,6 +9,7 @@ namespace CubeGame.Avalonia.AI;
 public static class RubikNotation
 {
     public record Move(LayerAxis Axis, int Layer, bool Clockwise);
+    public readonly record struct TokenSpan(int Start, int Length, int FirstTurn, int TurnCount);
     private static readonly Regex TokenRe = new(@"^(?<depth>[1-5]?)(?<face>[UDRLFBMES])(?<suffix>2'?|')?$", RegexOptions.Compiled);
 
     public static List<Move> Parse(string text, int size = 3)
@@ -84,5 +85,18 @@ public static class RubikNotation
         var parts = new List<string>();
         foreach (var move in moves) parts.Add(ToNotation(move, size));
         return string.Join(" ", parts);
+    }
+
+    public static List<TokenSpan> TokenSpans(string text, int size = 3)
+    {
+        var spans = new List<TokenSpan>();
+        int turn = 0;
+        foreach (Match token in Regex.Matches(text, @"\S+"))
+        {
+            if (!TryParse(token.Value, out var moves, out _, size)) return new();
+            spans.Add(new(token.Index, token.Length, turn, moves.Count));
+            turn += moves.Count;
+        }
+        return spans;
     }
 }

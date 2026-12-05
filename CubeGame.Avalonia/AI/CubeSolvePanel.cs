@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -39,6 +41,8 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     private bool? _historyButtonLayout;
     private DateTime _stateCopiedUntil;
     private DateTime _solutionCopiedUntil;
+    private List<RubikNotation.TokenSpan> _solutionSpans = new();
+    private int _highlightedTurn = int.MinValue;
 
     public CubeSolvePanel(SolveController solver, LocalModelSetup setup, Action solve, Action process, Action stop,
         Func<string, Task<bool>> copy, Func<string, Task<bool>> copySolution)
@@ -189,7 +193,10 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         solution.Children.Add(_solutionNote);
         _solutionCode = CodeBox("풀이를 시작하면 해법 수순이 표시됩니다.", 14);
         _solutionCode.MinHeight = 70;
-        ToolTip.SetTip(_solutionCode, "중지하거나 재생을 완료해도 전체 해법을 유지합니다. 복사하거나 직접 선택할 수 있습니다.");
+        _solutionCode.IsInactiveSelectionHighlightEnabled = true;
+        _solutionCode.SelectionBrush = Brushes.Yellow;
+        _solutionCode.SelectionForegroundBrush = Brushes.Black;
+        ToolTip.SetTip(_solutionCode, "중지·이전·다음·완료 후에도 전체 해법을 유지합니다. 현재 처리하는 기호는 노란 배경·검은 글자로 표시합니다.");
         Grid.SetRow(_solutionCode, 2);
         solution.Children.Add(_solutionCode);
         _status = Label("", 12);
@@ -218,7 +225,20 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     public void Refresh()
     {
         // Update only changed text so a selection/scroll position survives animation ticks.
-        if (_solutionCode.Text != _solver.SolutionNotation) _solutionCode.Text = _solver.SolutionNotation;
+        if (_solutionCode.Text != _solver.SolutionNotation)
+        {
+            _solutionCode.Text = _solver.SolutionNotation;
+            _solutionSpans = RubikNotation.TokenSpans(_solver.SolutionNotation, _solver.CubeSize);
+            _highlightedTurn = int.MinValue;
+        }
+        if (_highlightedTurn != _solver.HighlightedTurnIndex)
+        {
+            _highlightedTurn = _solver.HighlightedTurnIndex;
+            var span = _solutionSpans.FirstOrDefault(s => _highlightedTurn >= s.FirstTurn && _highlightedTurn < s.FirstTurn + s.TurnCount);
+            _solutionCode.CaretIndex = span.Start + span.Length;
+            _solutionCode.SelectionStart = span.Start;
+            _solutionCode.SelectionEnd = span.Start + span.Length;
+        }
         bool idle = !_solver.IsRunning && !_scrambling && !_turning;
         _localMode.IsEnabled = _lblMode.IsEnabled = _historyMode.IsEnabled = idle;
         _solve.IsEnabled = idle && (_solver.UseHistoryMode || _solver.UseLblMode || _setup.IsReady);

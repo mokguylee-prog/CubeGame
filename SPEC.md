@@ -322,7 +322,7 @@ body+flap+외곽 bounds가 영역 밖이면 scale=min(1,areaW/boundsW,areaH/boun
 | 큐브 초기화 | (20,488),254×34 | 배치·기록·조건 초기화 |
 | 층 회전 | (10,532),278×146 | 제목+역방향 안내+3행×N버튼 |
 | 직접입력 | (10,h−166),278×140 | 입력+붙여넣기/실행/지우기+상태 |
-| 재생 배너 | 중앙 상단,Margin(300,64,300,0),MinWidth260 | 단계·순번·남음·이전·다음 |
+| 재생 배너 | 중앙 상단,Margin(300,64,300,0),MinWidth396 | 단계·순번·남음·슬라이더·처음/이전/다음/마지막 |
 | 풀이 | 우측Width288,Margin(0,12,12,12),세로stretch | 모드·동작·상태코드·수순 |
 | 현재 정면 | (cx−45,h−64),12px | 현재 정면: F/R/B/L/U/D,펼침 중 숨김 |
 | 줌 | 중앙,bottom34,좌우여백300,12px | 휠 확대/축소 · 100% / 숨은 면 편집 중 · 접으면 원래 크기로 복귀 |
@@ -359,7 +359,11 @@ LBL은 **4·5·6·7단계를 포함한 각 단계 수순을 빈 줄로 분리**�
 
 색상창Width238,높이3×3=306/그 외230,BG14,23,40,border110,150,195 1.5,radius8,padding10. 조각 색상 변경 제목,×,3행2열36px색버튼/간격6,현재색Yellow border2. W/Y/G/B/R/O 순. 3×3은 직접 지정 개수·이 칸 지정 여부·이 칸 입력 해제·입력 조건 전체 해제. anchor+12를 중앙 영역과 창 안으로 clamp. 바깥/Esc로 닫기. 센터는 고정 안내만 표시.
 
-배너 BG ARGB235,10,18,36,border70,170,255 1.5,radius10,padding18,8,18,10. 단계13,순번26 Bold,bar6px,240폭의 이전/다음30px. `p / total회 · 남은 n회`; in-flight 포함. 준비·완료 후에도 표시. pause테두리200,150,60.
+배너 BG ARGB235,10,18,36,border70,170,255 1.5,radius10,padding18,8,18,10. 단계13,순번26 Bold. `p / total회 · 남은 n회`; in-flight 포함. 준비·완료 후에도 표시. pause테두리200,150,60.
+
+진행 막대 대신 폭360/minheight28의 Slider를 쓴다. Minimum0,Maximum=max(1,total),SmallChange1,LargeChange10,TickFrequency1,IsSnapToTickEnabled=true. 접근성 이름은 `수순 위치`,foreground70,170,255/background30,45,70. Value는 pending SeekTarget이 있으면 그 값,없으면 PlaybackPosition. 프로그램 Refresh에서 Maximum/Value를 넣을 때 동기화 플래그로 ValueChanged의 seek 호출을 막는다. 사용자 변경은 정수로 반올림해 absolute seek한다. 왼쪽 PointerPressed의 Tunnel handler도 현재 값을 seek해 손잡이를 잡는 즉시 자동 재생을 멈추며,기본 Thumb 드래그 이벤트는 그대로 전달한다.
+
+아래 navigation grid는 폭360,열 `*,6,*,6,*,6,*`,marginTop4. `처음으로 / ◀ 이전 / 다음 ▶ / 마지막으로` 네 버튼,font12,minheight30,padding5,3. 처음/마지막은 seek(0)/seek(total),이전/다음은 기존90° step이다. 외부 busy(색상창·섞기·수동 회전)에는 모두 잠근다. 처음·이전은 RequestedPosition>0,다음·마지막은 RequestedPosition<total일 때 활성화한다. 슬라이더는 유효한 준비/재생/기록 수순이 있을 때 활성화하고,해법이 없으면 배너를 숨긴다.
 
 ### 7.4 입력 규칙
 
@@ -518,22 +522,22 @@ SolveController는 선택 method,model description,status,원본 모델 좌표 S
 
 ### 10.3 재생 상태와 이전·다음
 
-PlaybackState에는 Moves[],Position(완료 quarter 수),InFlightDirection(−1/0/+1),Navigation queue<int>,AutoPlay,Started,StopRequested,HighlightedTurn,Fingerprint,Label,RequiresSolved,History가 있다.
+PlaybackState에는 Moves[],Position(완료 quarter 수),InFlightDirection(−1/0/+1),Navigation queue<int>,SeekTarget(nullable int),AutoPlay,Started,StopRequested,HighlightedTurn,Fingerprint,Label,RequiresSolved,History가 있다.
 
 ```text
 ProjectedPosition=Position+InFlightDirection
-RequestedPosition=ProjectedPosition+sum(Navigation)
+RequestedPosition=SeekTarget ?? (ProjectedPosition+sum(Navigation))
 표시 PlaybackPosition=clamp(ProjectedPosition,0,total)
 Remaining=total−Position
 ```
 
 처리: IsRunning=false/in-flight없음/Position<total일 때만. 현재 fingerprint 일치 검사,RequiresSolved이면 남은 수순을 현재 Clone에 적용해 다시 검증. 성공하면 AutoPlay=true,Started=true,예약 비우고 Executing. 실패하면 큐 폐기·Failed.
 
-Step(direction): −1/+1만 허용. RequestedPosition+direction이[0,total]인지 검사하고 AutoPlay=false,Started=true,Navigation.Enqueue(direction),Executing. 이미 in-flight면 그것이 끝난 뒤 예약 move를 실행한다. 자동 재생 중 이전을 눌러도 진행 중 quarter를 먼저 마무리한 다음 되돌리고 멈춘다.
+Step(direction): −1/+1만 허용. RequestedPosition+direction이[0,total]인지 검사하고 AutoPlay=false,Started=true,Executing. pending SeekTarget이 있으면 목적지를±1 조정하고,없으면 Navigation.Enqueue(direction). 이미 in-flight면 그것이 끝난 뒤 실행한다. 자동 재생 중 이전을 눌러도 진행 중 quarter를 먼저 마무리한 다음 되돌리고 멈춘다.
 
 Dequeue는 in-flight없을 때 예약 우선,그 외 AutoPlay&&Position<total이면+1. +1은 Moves[Position],−1은 inverse(Moves[Position−1]). HighlightedTurn=index,InFlightDirection=direction으로 설정한다. commit 때 Position+=direction,in-flight0,Fingerprint 갱신. 예약/AutoPlay가 없으면 Ready 또는 끝이면 Done. 전체 문자열과 TokenSpan을 재작성하지 않는다.
 
-중지는 requestVersion++/CTS cancel,AutoPlay=false,예약 비우기,StopRequested=true. in-flight는 완료 후 갱신한다. 이후 처리는 남은 위치부터,완료 후에도 이전으로 돌아갈 수 있다. History로 생성한 step도 같은 탐색 상태를 사용한다.
+중지는 requestVersion++/CTS cancel,AutoPlay=false,예약 및 SeekTarget 비우기,StopRequested=true. in-flight는 완료 후 갱신한다. 이후 처리는 남은 위치부터,완료 후에도 이전으로 돌아갈 수 있다. History로 생성한 step도 같은 탐색 상태를 사용한다.
 
 | 실제 commit | 기록 처리 |
 |---|---|
@@ -545,6 +549,21 @@ Dequeue는 in-flight없을 때 예약 우선,그 외 AutoPlay&&Position<total이
 History preview는 stack열거(최신부터)의 cw반전 문자열을 표시만 한다. History 재생은 RequiresSolved=false이며 원래 기록 시작 배치를 복원한다. 큐 완료는 IsSolved를 표시하되 기록/입력 수순은 미완성 상태 도달도 정상 종료다. Local/LBL 완료는 원래 큐브 여섯 면 완성일 때만 성공이다.
 
 직접 입력은 현재 표시 프레임→모델로 변환 후 QueueFromNotation. 유효 수순이면 즉시 재생하며 완성 수순이 아니어도 허용하고 `완성 수순은 아닙니다`를 표시한다. 이미 실행 중이면 거부한다. 붙여넣기/복사만으로 실행하지 않는다.
+
+### 10.4 슬라이더·처음·마지막의 절대 위치 이동
+
+`RequestPlaybackSeek(target,cube,referenceFrame)`는 0≤target≤total을 검사한다. 현재 크기와 controller 크기가 같고 source fingerprint가 일치해야 한다. History preview는 step과 같은 방식으로 역수순 PlaybackState를 처음 만든다. 성공하면 AutoPlay=false,Started=true,StopRequested=false,Navigation.Clear,SeekTarget=target,Executing. 연속 드래그는 이 목적지 하나를 덮어쓰며 회전 queue를 쌓지 않는다. HasPending에는 SeekTarget도 포함한다.
+
+`TryApplyPlaybackSeek(cube,colorInput)`는 in-flight가 없을 때만 적용한다. in-flight commit은 SeekTarget이 남아 있으면 자동 정지/Done 처리하지 않고,MainWindow가 그 직후 이 함수를 호출한다. 목적지 이동은 다음 순서의 동기식 트랜잭션이다.
+
+1. 현재 fingerprint를 다시 검사하고 cube/confirmed/history를 독립 복사한다.
+2. target≥Position이면 Moves[Position..target),뒤로면 Moves[target..Position)의 역순+cw반전 목록을 만든다.
+3. 복사 큐브와 confirmed의 위치·법선을 각 move로 회전한다. 일반 해법의 앞으로는 history push/뒤로는 검증 pop,History 해법은 앞으로 검증 pop/뒤로 push한다. pop은 top의 축·층이 같고 cw가 반대여야 한다.
+4. 끝으로 가는 검증 해법은 원래 크기의 IsSolved도 확인한다. 목적지 confirmed를 계획한 큐브에서 Restore 검증하고 fingerprint를 계산한다. 실패하면 live 배치·제약·기록을 바꾸지 않는다.
+5. 계획 큐브 조각과 confirmed/history를 함께 live에 복원하고 Position=target,HighlightedTurn=target−1(0이면−1),Fingerprint=목적지,SeekTarget=null,queue.Clear,AutoPlay=false,IsRunning=false.
+6. 끝이면 기존 NotifyComplete,그 외 Ready와 이동 완료 상태. 원본 수순·단계·기준 프레임은 유지하며 처리로 현재 위치부터 이어간다.
+
+MainWindow는 수동 회전·섞기·색상창 중 seek를 거부한다. 유효 요청은 펼친 면을 닫고 자동 보기 회전을 끈다. turn이 없으면 즉시 적용/저장하고,in-flight면 commit 후 적용해서 한 번 저장한다. timer의 idle 경로에서도 pending seek를 처리한다. 카메라 basis·Zoom·보기 preset을 초기화하지 않는다. 0회는 **그 수순의 시작 배치**이며 큐브 ResetForPlay와 다르다. 같은 규칙을 local/LBL/CFOP/History/직접 입력에 적용한다.
 
 <a id="spec-11"></a>
 
@@ -967,7 +986,7 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 
 ### 16.3 자동 검수 계약
 
-테스트는 기능의 핵심 실패를 독립적으로 확인한다. 현재 suite는 아래 파일들로 나뉘며 **전체232개 통과/실패0/skip0**를 확인했다. 신경망 관련 테스트까지 재현하려면13절의 모델/venv가 준비되어야 한다. 모델 없는 LBL·기하 테스트도 별도로 실행 가능하다. SPEC의 자산 복원 예제도 빈 임시 디렉터리에서 실제 실행해30개 고정 자산의 다운로드·해시 검사와 도움말 본문 원상복원을 확인했다.
+테스트는 기능의 핵심 실패를 독립적으로 확인한다. 현재 suite는 아래 파일들로 나뉘며 **전체243개 통과/실패0/skip0**를 확인했다. 신경망 관련 테스트까지 재현하려면13절의 모델/venv가 준비되어야 한다. 모델 없는 LBL·기하 테스트도 별도로 실행 가능하다. SPEC의 자산 복원 예제도 빈 임시 디렉터리에서 실제 실행해30개 고정 자산의 다운로드·해시 검사와 도움말 본문 원상복원을 확인했다.
 
 | 테스트 영역/파일 | 반드시 확인할 결과 |
 |---|---|
@@ -982,6 +1001,7 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 | FaceInputTests | literal6면 decode그대로,LBL/neural 무기록 풀이,불가능edgeflip 원본유지·솔버거부 |
 | SolverTests | 독립 원본 검증,stale/cancel/실패 큐금지,기록 누적/stop/resume/step,복사·입력·강조 |
 | SolutionStageDisplayTests | LBL4~7·CFOP4단계 빈 줄 구분,half-token 유지,회전 없는 단계 생략,3/4/5 실제 해법 복사·재파싱·완성 검증,녹색기준 변환 후 노란 강조·역방향 이동 |
+| PlaybackSeekTests / PlaybackSliderTests | 3/4/5 모든 방향 jump와 prefix 배치 일치,기록·confirmed 왕복,재개,진행중 회전 뒤 최신 목적지,중지로 취소,오류 원자성,실제 Thumb 드래그·처음/마지막/이전/다음·Refresh 피드백 방지 |
 | LblSolverTests | 무작위3×3 360상태,4/5각20상태,각단계 경계·패리티·최종완성 |
 | CfopSolverTests / CfopControllerTests | 무작위3×3 120상태,4/5각20상태,4단계 경계·패리티·원본보존·취소·불가능flip거부,모델 없는 실제 라디오 선택/계산과4모드 배타성 |
 | LocalModelTests | 실제 AlphaCube checkpoint로 상태 독립풀이·C# 재검증 |
@@ -1267,6 +1287,8 @@ CFOP는 **Cross → F2L → OLL → PLL** 네 단계입니다. F2L은 코너와 
 **해법 수순 → 복사**는 전체 수순을 클립보드에 저장하면서 **솔루션 직접 입력**란에도 채웁니다. 입력란의 **붙여넣기** 버튼은 클립보드 텍스트로 입력 내용을 바꿉니다. 입력란에서 `⌘V`(Mac) 또는 `Ctrl+V`도 사용할 수 있습니다. **▶ 실행**을 눌러야 회전하며, **지우기**는 입력란만 비웁니다.
 
 전체 수순에서 현재 처리하는 기호는 **노란 배경·검은 글자**로 강조 표시합니다. 상단 **이전 / 다음**은 90° 한 회전씩 이동합니다. **이전**은 직전 회전을 역방향으로 되돌립니다. 자동 재생 중 누르면 진행 중인 회전이 끝난 뒤 한 단계 이동하고 멈춥니다. `R2` 같은 180° 기호는 두 회전 동안 같은 기호를 표시합니다. 완료 뒤에도 이전으로 돌아갈 수 있으며, **처리**는 현재 위치부터 이어서 재생합니다. 전체 표시 수순과 복사 내용은 유지합니다.
+
+상단 **수순 위치 슬라이더**의 손잡이를 끌면 원하는 회전 위치로 바로 이동합니다. **처음으로**는 수순을 적용하기 전인 **0회**, **마지막으로**는 전체 수순 적용 후의 배치입니다. 큐브 초기화와는 다른 동작이며, 시점·배율·전체 해법은 유지됩니다. 재생 도중에는 진행 중인 한 회전을 마무리한 뒤 마지막으로 지정한 위치로 이동하고 멈춥니다. **처리**로 그 위치부터 이어서 실행하세요. 이동할 때 직접 지정한 색상 조건과 회전 기록도 함께 맞춥니다. `R2`는 슬라이더에서도 두 회전입니다.
 
 **큐브 현재 상태 코드**와 **해법 수순**은 각각 복사할 수 있습니다. 현재 상태 코드는 회전이 끝날 때 갱신됩니다. 수순 입력창에서는 면 고정 기준의 `U D R L F B`, 안쪽 한 층(`2R`, `2U` 등), 프라임(`'`), 180°(`2`) 표기를 지원합니다. `2R`은 오른쪽에서 두 번째 한 층을 90° 돌리고, `R2`는 바깥 오른쪽 면을 180° 돌립니다. `2R2`는 두 번째 한 층을 180° 돌립니다. 홀수 크기의 가운데 층은 `M E S`로 표시합니다. 4×4에는 한 개의 가운데 층이 없으므로 이 기호를 사용하지 않습니다. 소문자 두 층 표기는 입력창에서 지원하지 않습니다.
 ~~~~

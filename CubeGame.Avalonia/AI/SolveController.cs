@@ -32,6 +32,7 @@ public class SolveController
         public int InFlightDirection { get; set; }
         public bool TurnInFlight => InFlightDirection != 0;
         public Queue<int> Navigation { get; } = new();
+        public int? SeekTarget { get; set; }
         public bool AutoPlay { get; set; }
         public bool Started { get; set; }
         public bool StopRequested { get; set; }
@@ -41,7 +42,7 @@ public class SolveController
         public bool RequiresSolved { get; } = requiresSolved;
         public bool History { get; } = history;
         public int ProjectedPosition => Position + InFlightDirection;
-        public int RequestedPosition => ProjectedPosition + Navigation.Sum();
+        public int RequestedPosition => SeekTarget ?? ProjectedPosition + Navigation.Sum();
     }
 
     public SolveController(ILocalCubeSolver? localSolver = null, Func<Action, Task>? dispatch = null,
@@ -79,10 +80,12 @@ public class SolveController
     public bool ConsumeHistoryOnCommit => _playback is { TurnInFlight: true } playback &&
         (playback.History ? playback.InFlightDirection > 0 : playback.InFlightDirection < 0);
     public bool HasPending => IsRunning && Step == PipelineStep.Executing &&
-        _playback is { } playback && (playback.Navigation.Count > 0 || playback.AutoPlay && playback.ProjectedPosition < playback.Moves.Length);
+        _playback is { } playback && (playback.SeekTarget is not null || playback.Navigation.Count > 0 || playback.AutoPlay && playback.ProjectedPosition < playback.Moves.Length);
     public bool CanProcess => !IsRunning && _playback is { TurnInFlight: false } playback && playback.Position < playback.Moves.Length;
     public int RemainingLocalTurns => _playback is { } playback ? playback.Moves.Length - playback.Position : 0;
     public bool HasNavigableSolution => _playback is { Moves.Length: > 0 } || IsHistorySolution && SolutionTurnCount > 0;
+    public bool CanSeekPlayback => HasNavigableSolution;
+    public int? PlaybackSeekTarget => _playback?.SeekTarget;
     public bool CanStepBackward => _playback is { } playback && playback.RequestedPosition > 0;
     public bool CanStepForward => _playback is { } playback ? playback.RequestedPosition < playback.Moves.Length
         : !IsRunning && IsHistorySolution && SolutionTurnCount > 0;
@@ -162,7 +165,7 @@ public class SolveController
         playback.Position += direction;
         playback.InFlightDirection = 0;
         playback.Fingerprint = CubeStateCodec.Fingerprint(cube);
-        if (!playback.AutoPlay && playback.Navigation.Count == 0)
+        if (!playback.AutoPlay && playback.Navigation.Count == 0 && playback.SeekTarget is null)
         {
             IsRunning = false;
             if (playback.Position == playback.Moves.Length) { NotifyComplete(cube); return; }
@@ -182,11 +185,15 @@ public class SolveController
 
     // Called after the animation commits, including the final in-flight turn after Stop.
     public void CommitHistoryUndo(LayerAxis axis, int layer, bool clockwise)
+        => PopHistoryUndo(_moveHistory, axis, layer, clockwise);
+
+    private static void PopHistoryUndo(Stack<(LayerAxis Axis, int Layer, bool Clockwise)> history,
+        LayerAxis axis, int layer, bool clockwise)
     {
-        if (!_moveHistory.TryPeek(out var original) || original.Axis != axis ||
+        if (!history.TryPeek(out var original) || original.Axis != axis ||
             original.Layer != layer || original.Clockwise == clockwise)
             throw new InvalidOperationException("역수순과 실제 회전 기록이 일치하지 않습니다.");
-        _moveHistory.Pop();
+        history.Pop();
     }
 
     public void PreviewHistory(bool reportStatus = true)
@@ -392,6 +399,7 @@ public class SolveController
         playback.Started = true;
         playback.StopRequested = false;
         playback.Navigation.Clear();
+        playback.SeekTarget = null;
         _executionLabel = playback.Label;
         IsRunning = true;
         Step = PipelineStep.Executing;
@@ -402,30 +410,110 @@ public class SolveController
     public bool RequestPlaybackStep(int direction, CubeNxN cube, CubeNotationFrame? referenceFrame = null)
     {
         if (direction is not (-1 or 1)) throw new ArgumentOutOfRangeException(nameof(direction));
+        if (NavigationPlayback(cube, referenceFrame) is not { } playback) return false;
+        int target = playback.RequestedPosition + direction;
+        if (target < 0 || target > playback.Moves.Length) return false;
+        playback.AutoPlay = false;
+        playback.Started = true;
+        playback.StopRequested = false;
+        if (playback.SeekTarget is not null) playback.SeekTarget = target;
+        else playback.Navigation.Enqueue(direction);
+        _executionLabel = playback.Label;
+        IsRunning = true;
+        Step = PipelineStep.Executing;
+        ReportStatus(direction < 0 ? "현재 회전 완료 후 이전 회전을 역방향으로 되돌립니다." : "다음 회전을 한 번 진행합니다.");
+        return true;
+    }
+
+    private PlaybackState? NavigationPlayback(CubeNxN cube, CubeNotationFrame? referenceFrame)
+    {
+        if (cube.Size != CubeSize) { ReportStatus("큐브 크기가 달라 수순을 이동할 수 없습니다."); return null; }
         if (_playback is null && !IsRunning && IsHistorySolution && HasHistory)
         {
             SolutionReferenceFrame = referenceFrame ?? CubeNotationFrame.GreenFront(cube);
             var moves = _moveHistory.Select(move => new RubikNotation.Move(move.Axis, move.Layer, !move.Clockwise));
             _playback = new PlaybackState(moves, CubeStateCodec.Fingerprint(cube), "기록 복원", false, history: true);
         }
-        if (_playback is not { } playback) { ReportStatus("먼저 풀기로 수순을 준비하세요."); return false; }
+        if (_playback is not { } playback) { ReportStatus("먼저 풀기로 수순을 준비하세요."); return null; }
         if (!MatchesPlaybackState(cube, playback))
         {
             _playback = null; IsRunning = false; Step = PipelineStep.Failed;
             ReportStatus("큐브가 변경되었습니다. 현재 상태로 수순을 다시 준비하세요.");
-            return false;
+            return null;
         }
-        int target = playback.RequestedPosition + direction;
-        if (target < 0 || target > playback.Moves.Length) return false;
+        return playback;
+    }
+
+    public bool RequestPlaybackSeek(int position, CubeNxN cube, CubeNotationFrame? referenceFrame = null)
+    {
+        if (position < 0 || position > SolutionTurnCount) return false;
+        if (NavigationPlayback(cube, referenceFrame) is not { } playback) return false;
         playback.AutoPlay = false;
         playback.Started = true;
         playback.StopRequested = false;
-        playback.Navigation.Enqueue(direction);
+        playback.Navigation.Clear();
+        playback.SeekTarget = position; // Repeated slider events replace the destination, never queue jumps.
         _executionLabel = playback.Label;
         IsRunning = true;
         Step = PipelineStep.Executing;
-        ReportStatus(direction < 0 ? "현재 회전 완료 후 이전 회전을 역방향으로 되돌립니다." : "다음 회전을 한 번 진행합니다.");
+        ReportStatus($"수순 위치 이동 · {position}/{SolutionTurnCount}회");
         return true;
+    }
+
+    /// <summary>Apply one absolute jump after an in-flight animation commits. Plan all state before committing.</summary>
+    public bool TryApplyPlaybackSeek(CubeNxN cube, CubeColorInput? colorInput = null)
+    {
+        if (_playback is not { TurnInFlight: false, SeekTarget: { } target } playback) return false;
+        try
+        {
+            if (!MatchesPlaybackState(cube, playback))
+                throw new InvalidOperationException("큐브가 변경되었습니다. 현재 상태로 수순을 다시 준비하세요.");
+            int direction = Math.Sign(target - playback.Position);
+            var delta = direction >= 0 ? playback.Moves.Skip(playback.Position).Take(target - playback.Position).ToArray()
+                : playback.Moves.Skip(target).Take(playback.Position - target).Reverse()
+                    .Select(move => move with { Clockwise = !move.Clockwise }).ToArray();
+            var plannedCube = CubeVerifier.Clone(cube);
+            var plannedHistory = new Stack<(LayerAxis Axis, int Layer, bool Clockwise)>(_moveHistory.Reverse());
+            CubeColorInput? plannedInput = colorInput is null ? null : new CubeColorInput();
+            plannedInput?.Restore(cube, colorInput!.Confirmed);
+            foreach (var move in delta)
+            {
+                plannedCube.RotateLayer(move.Axis, move.Layer, move.Clockwise);
+                plannedInput?.RotateLayer(move.Axis, move.Layer, move.Clockwise);
+                if (playback.History ? direction > 0 : direction < 0)
+                    PopHistoryUndo(plannedHistory, move.Axis, move.Layer, move.Clockwise);
+                else plannedHistory.Push((move.Axis, move.Layer, move.Clockwise));
+            }
+            if (playback.RequiresSolved && target == playback.Moves.Length && !CubeVerifier.IsSolved(plannedCube))
+                throw new InvalidOperationException("수순 마지막 상태 검증에 실패했습니다. 현재 배치를 유지합니다.");
+            // Validate annotations against the destination before replacing any live state.
+            plannedInput?.Restore(plannedCube, plannedInput.Confirmed);
+            string fingerprint = CubeStateCodec.Fingerprint(plannedCube);
+            cube.Restore(plannedCube.AllCubies);
+            if (colorInput is not null) colorInput.Restore(cube, plannedInput!.Confirmed);
+            _moveHistory.Clear();
+            foreach (var move in plannedHistory.Reverse()) _moveHistory.Push(move);
+            playback.Position = target;
+            playback.SeekTarget = null;
+            playback.Navigation.Clear();
+            playback.AutoPlay = false;
+            playback.HighlightedTurn = target - 1;
+            playback.Fingerprint = fingerprint;
+            IsRunning = false;
+            if (target == playback.Moves.Length) NotifyComplete(cube);
+            else
+            {
+                Step = PipelineStep.Ready;
+                ReportStatus($"수순 위치 이동 완료 · {target}/{SolutionTurnCount}회\n처리를 누르면 이 위치에서 이어서 재생합니다.");
+            }
+            return true;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        {
+            _playback = null; IsRunning = false; Step = PipelineStep.Failed;
+            ReportStatus(error.Message);
+            return false;
+        }
     }
 
     private static bool MatchesPlaybackState(CubeNxN cube, PlaybackState playback)
@@ -437,7 +525,7 @@ public class SolveController
 
     public bool TryDequeueNext(out LayerAxis axis, out int layer, out bool clockwise)
     {
-        if (IsRunning && Step == PipelineStep.Executing && _playback is { TurnInFlight: false } playback)
+        if (IsRunning && Step == PipelineStep.Executing && _playback is { TurnInFlight: false, SeekTarget: null } playback)
         {
             int direction = playback.Navigation.TryDequeue(out int queued) ? queued
                 : playback.AutoPlay && playback.Position < playback.Moves.Length ? 1 : 0;
@@ -458,7 +546,7 @@ public class SolveController
     public void NotifyComplete(CubeNxN cube)
     {
         bool requiresSolved = _playback?.RequiresSolved == true;
-        if (_playback is { } playback) { playback.AutoPlay = false; playback.Navigation.Clear(); }
+        if (_playback is { } playback) { playback.AutoPlay = false; playback.Navigation.Clear(); playback.SeekTarget = null; }
         IsRunning = false;
         bool solved = CubeVerifier.IsSolved(cube);
         Step = solved || !requiresSolved ? PipelineStep.Done : PipelineStep.Failed;
@@ -471,7 +559,7 @@ public class SolveController
         ++_requestVersion;
         _cts?.Cancel();
         if (_playback is { } playback)
-        { playback.AutoPlay = false; playback.StopRequested = true; playback.Navigation.Clear(); }
+        { playback.AutoPlay = false; playback.StopRequested = true; playback.Navigation.Clear(); playback.SeekTarget = null; }
         Step = _playback is null ? PipelineStep.None : PipelineStep.Ready;
         IsRunning = false;
         ReportStatus(_playback is not null

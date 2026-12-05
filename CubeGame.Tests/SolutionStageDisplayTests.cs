@@ -98,6 +98,12 @@ public partial class LayerControlTests
             }
             solver.NotifyComplete(cube);
             Assert.True(CubeVerifier.IsSolved(cube));
+            int middle = solver.SolutionTurnCount / 2;
+            Assert.True(solver.RequestPlaybackSeek(middle, cube, green));
+            Assert.True(solver.TryApplyPlaybackSeek(cube));
+            panel.Refresh();
+            Assert.Equal(RubikNotation.Parse(original, size)[middle - 1],
+                green.ToModel(Assert.Single(RubikNotation.Parse(solution.SelectedText, size))));
             Assert.True(solver.RequestPlaybackStep(-1, cube, green));
             Assert.True(solver.TryDequeueNext(out var backAxis, out int backLayer, out bool backCw));
             panel.Refresh();

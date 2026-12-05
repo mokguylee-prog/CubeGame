@@ -128,7 +128,7 @@ public partial class MainWindow : Window
         _ = _modelSetup.CheckAsync();
         _solverPanel.UpdateStateCode(CubeStateCodec.Describe(_cube));
         grid.Children.Add(_solverPanel);
-        _playbackBanner = new PlaybackBanner(300, () => StepPlayback(-1), () => StepPlayback(1));
+        _playbackBanner = new PlaybackBanner(300, () => StepPlayback(-1), () => StepPlayback(1), SeekPlayback);
         grid.Children.Add(_playbackBanner);
         _scramblePanel = new ScramblePanel(StartScramble);
         grid.Children.Add(_scramblePanel);
@@ -407,6 +407,16 @@ public partial class MainWindow : Window
         }
         _solver.RequestPlaybackStep(direction, _cube,
             _notationReference.Enabled ? _notationReference.GreenFrame : null);
+    }
+
+    private void SeekPlayback(int position)
+    {
+        if (_scrambling || _cubeView.IsColorPickerOpen || _turn is not null && !_turnFromSolver) return;
+        _renderer.ClosePeek();
+        if (_game.AutoRotate) _game.ToggleAutoRotate();
+        if (!_solver.RequestPlaybackSeek(position, _cube,
+            _notationReference.Enabled ? _notationReference.GreenFrame : null)) return;
+        if (_turn is null && _solver.TryApplyPlaybackSeek(_cube, _colorInput)) SaveCubeState();
     }
 
     // ── 클립보드 복사 ────────────────────────────────────────────────────
@@ -766,6 +776,7 @@ public partial class MainWindow : Window
                         _w._solver.RecordMove(_w._turn.Axis, _w._turn.Layer, _w._turn.Clockwise, fromSolver: _w._turnFromSolver);
                     if (_w._turnFromSolver) _w._solver.NotifyPlaybackTurnCommitted(_w._cube);
                     _w._turn = null;
+                    _w._solver.TryApplyPlaybackSeek(_w._cube, _w._colorInput);
                     if (_w._scrambling) _w._scrambleCompleted++;
                     _w.SaveCubeState();
                     if (_w._scrambling && _w._scrambleQueue is not { Count: > 0 })
@@ -792,6 +803,8 @@ public partial class MainWindow : Window
                     var (sa, sl, scw) = _w._scrambleQueue.Dequeue();
                     _w.RotateLayer(sa, sl, scw);
                 }
+                else if (_w._solver.TryApplyPlaybackSeek(_w._cube, _w._colorInput))
+                    _w.SaveCubeState();
                 else if (_w._solver.HasPending)
                 {
                     if (_w._solver.TryDequeueNext(out var a, out var l, out var cw))

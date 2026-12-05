@@ -31,6 +31,7 @@ public partial class CubeRenderer
 
     public void Rotate(float dx, float dy)
     {
+        if (dx != 0 || dy != 0) ClosePeek();
         _viewX = _viewX.RotateX(dx).RotateY(dy);
         _viewY = _viewY.RotateX(dx).RotateY(dy);
         _viewZ = _viewZ.RotateX(dx).RotateY(dy);

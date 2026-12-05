@@ -10,7 +10,7 @@ using CubeGame.Avalonia.Scene;
 
 namespace CubeGame.Avalonia.UI;
 
-/// <summary>Four controls surround the cube and unfold each face in its own direction.</summary>
+/// <summary>Controls around the cube follow the three faces hidden by the current view.</summary>
 public sealed class FacePeekPanel : Canvas
 {
     private readonly Dictionary<FaceDir, Button> _buttons = new();
@@ -19,10 +19,11 @@ public sealed class FacePeekPanel : Canvas
 
     public FacePeekPanel(Action<FaceDir> toggle)
     {
-        foreach (var face in new[] { FaceDir.Left, FaceDir.Right, FaceDir.Back, FaceDir.Down })
+        foreach (var face in Enum.GetValues<FaceDir>())
         {
             var button = new Button
             {
+                IsVisible = false,
                 Content = CubeRenderer.FacePeekName(face), Tag = face,
                 FontSize = 12, Padding = new Thickness(8, 5),
                 HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -42,7 +43,8 @@ public sealed class FacePeekPanel : Canvas
             button.IsVisible = true;
             SetLeft(button, bounds.X); SetTop(button, bounds.Y);
             button.Width = bounds.Width; button.Height = bounds.Height;
-            string name = face switch { FaceDir.Left => "왼쪽 L", FaceDir.Right => "오른쪽 R", FaceDir.Back => "뒷면 B", _ => "아래 D" };
+            string name = face switch { FaceDir.Left => "왼쪽 L", FaceDir.Right => "오른쪽 R", FaceDir.Back => "뒷면 B",
+                FaceDir.Down => "아래 D", FaceDir.Up => "위 U", _ => "앞면 F" };
             button.Content = expanded == face ? name + " 접기" : name;
             AutomationProperties.SetName(button, $"{CubeRenderer.FacePeekName(face)} {(expanded == face ? "접기" : "펼치기")}");
             button.Background = expanded == face ? Active : Normal;

@@ -105,6 +105,9 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
         foreach (var (width, height) in new[] { (1080, 880), (1600, 1100) })
         {
             renderer.ClosePeek(); renderer.ResetView(); renderer.ZoomByWheel(wheel);
+            if (!renderer.HiddenFaceTargets().Values.Contains(face))
+                renderer.Rotate(face is FaceDir.Up or FaceDir.Down ? MathF.PI : 0,
+                    face is FaceDir.Up or FaceDir.Down ? 0 : MathF.PI);
             var before = renderer.CaptureView();
             string colors = CubeStateCodec.Fingerprint(cube);
             renderer.TogglePeek(face); renderer.AdvancePeek(1);
@@ -113,10 +116,10 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
             Assert.Equal(size * size, cells.Count);
             var body = renderer.InspectionBodyBounds(width, height, cube);
             var flap = renderer.InspectionFaceBounds(width, height, cube);
-            Assert.True(face switch
+            Assert.True(renderer.ExpandedSide switch
             {
-                FaceDir.Left => flap.Right < body.Left, FaceDir.Right => flap.Left > body.Right,
-                FaceDir.Down => flap.Top > body.Bottom, _ => flap.Bottom < body.Top,
+                CubeRenderer.PeekSide.Left => flap.Right < body.Left, CubeRenderer.PeekSide.Right => flap.Left > body.Right,
+                CubeRenderer.PeekSide.Below => flap.Top > body.Bottom, _ => flap.Bottom < body.Top,
             });
             var buttons = renderer.FaceButtonBounds(width, height, cube);
             Assert.All(buttons.Values, b => Assert.False(b.Intersects(body) || b.Intersects(flap)));
@@ -146,7 +149,7 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
     }, CancellationToken.None);
 
     [Fact]
-    public Task Four_face_controls_surround_the_cube_and_toggle_their_own_directions() => session.Session.Dispatch(() =>
+    public Task Hidden_face_controls_follow_the_visible_side_and_unfold_in_the_button_direction() => session.Session.Dispatch(() =>
     {
         var renderer = new CubeRenderer(); var cube = new CubeNxN();
         var panel = new FacePeekPanel(renderer.TogglePeek);
@@ -156,33 +159,72 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
         window.Show();
         try
         {
-            foreach (var face in new[] { FaceDir.Left, FaceDir.Right, FaceDir.Back, FaceDir.Down })
+            foreach (bool leftVisible in new[] { false, true })
             {
-                panel.Refresh(renderer.FaceButtonBounds(1160, 900, cube), renderer.PeekFace, false);
-                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                var button = panel.Children.OfType<Button>().Single(b => Equals(b.Tag, face));
-                var point = ButtonCenter(button, window);
-                var body = renderer.InspectionBodyBounds(1160, 900, cube);
-                Assert.True(face switch
+                renderer.ResetView();
+                if (leftVisible) renderer.Rotate(0, -1.1f);
+                var targets = renderer.HiddenFaceTargets();
+                Assert.Equal(leftVisible ? FaceDir.Back : FaceDir.Left, targets[CubeRenderer.PeekSide.Left]);
+                Assert.Equal(leftVisible ? FaceDir.Right : FaceDir.Back, targets[CubeRenderer.PeekSide.Right]);
+                Assert.Equal(FaceDir.Down, targets[CubeRenderer.PeekSide.Below]);
+                Assert.Equal(3, targets.Count);
+                foreach (var (side, face) in targets)
                 {
-                    FaceDir.Left => point.X < body.Left, FaceDir.Right => point.X > body.Right,
-                    FaceDir.Back => point.Y < body.Top, _ => point.Y > body.Bottom,
-                });
-                window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
-                Assert.Equal(face, renderer.PeekFace);
-                renderer.AdvancePeek(1);
-                panel.Refresh(renderer.FaceButtonBounds(1160, 900, cube), renderer.PeekFace, false);
-                window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                point = ButtonCenter(button, window);
-                window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
-                Assert.Null(renderer.PeekFace);
+                    panel.Refresh(renderer.FaceButtonBounds(1160, 900, cube), renderer.PeekFace, false);
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    Assert.Equal(3, panel.Children.OfType<Button>().Count(b => b.IsVisible));
+                    var button = panel.Children.OfType<Button>().Single(b => Equals(b.Tag, face));
+                    var point = ButtonCenter(button, window);
+                    var body = renderer.InspectionBodyBounds(1160, 900, cube);
+                    Assert.True(side switch
+                    {
+                        CubeRenderer.PeekSide.Left => point.X < body.Left, CubeRenderer.PeekSide.Right => point.X > body.Right,
+                        CubeRenderer.PeekSide.Above => point.Y < body.Top, _ => point.Y > body.Bottom,
+                    });
+                    window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+                    Assert.Equal(face, renderer.PeekFace);
+                    Assert.Equal(side, renderer.ExpandedSide);
+                    renderer.AdvancePeek(1);
+                    panel.Refresh(renderer.FaceButtonBounds(1160, 900, cube), renderer.PeekFace, false);
+                    window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    point = ButtonCenter(button, window);
+                    window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+                    Assert.Null(renderer.PeekFace);
+                }
             }
-            Assert.Equal(4, panel.Children.OfType<Button>().Count());
             panel.Refresh(renderer.FaceButtonBounds(1160, 900, cube), renderer.PeekFace, true);
-            Assert.All(panel.Children.OfType<Button>(), b => Assert.False(b.IsEnabled));
+            Assert.All(panel.Children.OfType<Button>().Where(b => b.IsVisible), b => Assert.False(b.IsEnabled));
         }
         finally { window.Close(); }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Rear_views_and_bottom_views_offer_only_hidden_faces_and_rotation_folds_the_preview() => session.Session.Dispatch(() =>
+    {
+        var renderer = new CubeRenderer(); var cube = new CubeNxN();
+        foreach (var (pitch, yaw) in new[] { (0f, 0f), (0f, MathF.PI), (MathF.PI, 0f), (1.2f, -2.3f) })
+        {
+            renderer.ResetView(); renderer.Rotate(pitch, yaw);
+            var visible = renderer.MainStickerCenters(1160, 900, cube).Select(p => p.Hit.Face).ToHashSet();
+            var targets = renderer.HiddenFaceTargets();
+            Assert.Equal(3, targets.Values.Distinct().Count());
+            Assert.All(targets.Values, f => Assert.DoesNotContain(f, visible));
+            var target = targets[CubeRenderer.PeekSide.Left];
+            renderer.TogglePeek(target); renderer.AdvancePeek(1);
+            Assert.Equal(CubeRenderer.PeekSide.Left, renderer.ExpandedSide);
+            var body = renderer.InspectionBodyBounds(1160, 900, cube);
+            var face = renderer.InspectionFaceBounds(1160, 900, cube);
+            Assert.True(face.Right < body.Left);
+            renderer.Rotate(0, 0.01f);
+            Assert.Null(renderer.PeekFace);
+            Assert.Null(renderer.ExpandedSide);
+            foreach (var alreadyVisible in visible)
+            {
+                if (!renderer.HiddenFaceTargets().Values.Contains(alreadyVisible))
+                { renderer.TogglePeek(alreadyVisible); Assert.Null(renderer.PeekFace); }
+            }
+        }
     }, CancellationToken.None);
 
     [Fact]

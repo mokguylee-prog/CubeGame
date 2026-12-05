@@ -50,169 +50,209 @@ public partial class CubeRenderer
             PeekProgress = Math.Min(1, PeekProgress + elapsedSeconds / 0.24f);
     }
 
-    private static Rect BoundsOf(IEnumerable<FaceData> faces)
+    private sealed class InspectionScene
     {
-        var points = faces.SelectMany(f => f.Points).ToArray();
+        public List<FaceData> Body { get; } = new();
+        public List<FaceData> Peek { get; } = new();
+        public List<Point> Outline { get; } = new();
+        public Point HingeStart, HingeEnd;
+        public FaceDir? AttachedTo;
+        public List<FaceData> PaintOrder => Body.Concat(Peek).OrderByDescending(f => f.Depth).ToList();
+        public Rect Bounds => BoundsOf(Body.Concat(Peek).SelectMany(f => f.Points).Concat(Outline));
+    }
+
+    private static Rect BoundsOf(IEnumerable<FaceData> faces) => BoundsOf(faces.SelectMany(f => f.Points));
+    private static Rect BoundsOf(IEnumerable<Point> source)
+    {
+        var points = source.ToArray();
         if (points.Length == 0) return default;
         double left = points.Min(p => p.X), top = points.Min(p => p.Y);
         return new Rect(left, top, points.Max(p => p.X) - left, points.Max(p => p.Y) - top);
     }
 
-    private static void FitFaces(List<FaceData> faces, Rect area, bool enlarge)
-    {
-        var bounds = BoundsOf(faces);
-        if (bounds.Width <= 0 || bounds.Height <= 0) return;
-        double scale = Math.Min(area.Width / bounds.Width, area.Height / bounds.Height);
-        if (!enlarge) scale = Math.Min(1, scale);
-        for (int i = 0; i < faces.Count; i++)
-        {
-            var face = faces[i];
-            face.Points = face.Points.Select(p => area.Center + (p - bounds.Center) * scale).ToList();
-            faces[i] = face;
-        }
-    }
-
     private Rect InspectionViewport(int w, int h) => new(306, 92, Math.Max(120, w - 612), Math.Max(220, h - 166));
 
-    private (Rect Body, Rect Face) InspectionAreas(int w, int h)
+    private FaceDir PeekAdjacentFace(FaceDir face)
     {
-        var v = InspectionViewport(w, h);
-        var body = new Rect(v.Left + 118, v.Top + 76, Math.Max(80, v.Width - 236), Math.Max(120, v.Height - 152));
-        if (ExpandedSide is PeekSide.Left or PeekSide.Right)
+        var normal = GetFaceNormal(face);
+        var adjacent = Enum.GetValues<FaceDir>().Where(f => Math.Abs(Vector3.Dot(normal, GetFaceNormal(f))) < 0.01f).ToArray();
+        var visible = adjacent.Where(f => RotateView(GetFaceNormal(f)).Z <= 0.02f).ToArray();
+        return (visible.Length > 0 ? visible : adjacent).MaxBy(f =>
         {
-            double width = Math.Clamp(v.Width * 0.29, 120, 200), height = Math.Min(260, v.Height * 0.5);
-            var face = new Rect(ExpandedSide == PeekSide.Left ? v.Left + 8 : v.Right - width - 8,
-                v.Center.Y - height / 2, width, height);
-            body = new Rect(ExpandedSide == PeekSide.Left ? face.Right + 28 : v.Left + 114,
-                body.Y, Math.Max(80, v.Width - width - 150), body.Height);
-            return (body, face);
-        }
-        if (PeekFace is not null)
-        {
-            double height = Math.Clamp(v.Height * 0.23, 140, 190), width = Math.Clamp(v.Width * 0.6, 200, 300);
-            bool bottom = ExpandedSide == PeekSide.Below;
-            var face = new Rect(v.Center.X - width / 2, bottom ? v.Bottom - 52 - height : v.Top + 52, width, height);
-            double top = bottom ? v.Top + 76 : face.Bottom + 34;
-            body = new Rect(body.X, top, body.Width, Math.Max(100, (bottom ? face.Top - 34 : v.Bottom - 76) - top));
-            return (body, face);
-        }
-        return (body, default);
+            var edge = RotateView(normal + GetFaceNormal(f));
+            return ExpandedSide switch { PeekSide.Left => -edge.X, PeekSide.Right => edge.X,
+                PeekSide.Above => edge.Y, _ => -edge.Y };
+        });
     }
 
-    private void FitCubeForInspection(List<FaceData> faces, int w, int h)
+    private static Vector3 RotateAround(Vector3 p, Vector3 axis, float angle)
     {
-        var area = InspectionAreas(w, h).Body;
-        if (PeekFace is null && area.Contains(BoundsOf(faces))) return;
-        FitFaces(faces, area, false);
+        float c = MathF.Cos(angle), s = MathF.Sin(angle);
+        return p * c + Vector3.Cross(axis, p) * s + axis * (Vector3.Dot(axis, p) * (1 - c));
+    }
+
+    private InspectionScene BuildInspectionScene(int w, int h, CubeNxN cube, LayerTurnAnimation? turn = null)
+    {
+        var scene = new InspectionScene();
+        Vector3 inspectionAxis = Vector3.UnitY;
+        float inspectionTilt = 0;
+        if (PeekFace is { } hidden)
+        {
+            scene.AttachedTo = PeekAdjacentFace(hidden);
+            var n = GetFaceNormal(hidden); var a = GetFaceNormal(scene.AttachedTo.Value);
+            // A directly opposite face has its entire hinge behind the front face in a head-on view.
+            // Reveal that edge temporarily, without changing the saved viewing basis or notation.
+            if (RotateView(n).Z > 0.98f && Math.Abs(RotateView(a).Z) < 0.05f)
+            {
+                inspectionAxis = RotateView(Vector3.Cross(n, a)).Normalized();
+                inspectionTilt = 0.4f * PeekEase;
+            }
+        }
+        Vector3 View(Vector3 p) => inspectionTilt == 0 ? RotateView(p) : RotateAround(RotateView(p), inspectionAxis, inspectionTilt);
+        scene.Body.AddRange(BuildMainFaces(w, h, cube, turn, View));
+        if (PeekFace is { } direction)
+        {
+            float extent = 1.5f - 0.15f / cube.Size;
+            var normal = GetFaceNormal(direction);
+            var adjoining = GetFaceNormal(scene.AttachedTo!.Value);
+            var axis = Vector3.Cross(normal, adjoining);
+            var pivot = (normal + adjoining) * extent;
+            // Open outward past the adjoining plane by 45 degrees, never through the cube interior.
+            float angle = (MathF.PI / 2 + MathF.PI / 4) * PeekEase;
+            Vector3 Unfold(Vector3 p)
+            {
+                return pivot + RotateAround(p - pivot, axis, angle);
+            }
+            Point Project(Vector3 p)
+            {
+                var (screen, _) = _cam.Project(View(p), w, h);
+                return new Point(screen.X, screen.Y);
+            }
+            scene.HingeStart = Project(pivot - axis * extent);
+            scene.HingeEnd = Project(pivot + axis * extent);
+            var u = direction switch { FaceDir.Right => Vector3.UnitZ, FaceDir.Left => -Vector3.UnitZ,
+                FaceDir.Back => -Vector3.UnitX, _ => Vector3.UnitX };
+            var v = direction switch { FaceDir.Up => Vector3.UnitZ, FaceDir.Down => -Vector3.UnitZ, _ => Vector3.UnitY };
+            foreach (var (dx, dy) in new[] { (-1, 1), (1, 1), (1, -1), (-1, -1) })
+                scene.Outline.Add(Project(Unfold(normal * extent + u * (dx * extent) + v * (dy * extent))));
+            float halfCell = 0.45f * 3 / cube.Size;
+            for (int row = 0; row < cube.Size; row++)
+            for (int column = 0; column < cube.Size; column++)
+            {
+                var cubie = CubeFaceLayout.Sticker(cube, direction, row, column);
+                var center = cubie.WorldPos * (3f / (cube.Size * cube.LayerStep)) + normal * halfCell;
+                var points = new List<Point>(); float depth = 0;
+                foreach (var (dx, dy) in new[] { (-1, 1), (1, 1), (1, -1), (-1, -1) })
+                {
+                    var world = Unfold(center + u * (dx * halfCell) + v * (dy * halfCell));
+                    var (screen, z) = _cam.Project(View(world), w, h);
+                    points.Add(new Point(screen.X, screen.Y)); depth += z;
+                }
+                scene.Peek.Add(new FaceData { Cubie = cubie, Face = direction, Color = cubie.FaceColors[(int)direction],
+                    Points = Inset(points, 0.88), Depth = depth / 4 });
+            }
+        }
+        FitInspectionScene(scene, w, h);
+        return scene;
+    }
+
+    private void FitInspectionScene(InspectionScene scene, int w, int h)
+    {
+        var viewport = InspectionViewport(w, h);
+        Rect area;
+        if (PeekFace is null)
+            area = new Rect(viewport.Left + 118, viewport.Top + 76,
+                Math.Max(80, viewport.Width - 236), Math.Max(120, viewport.Height - 152));
+        else
+        {
+            // Reserve space for buttons around the whole connected assembly.
+            double left = ExpandedSide == PeekSide.Left ? 8 : 114;
+            double right = ExpandedSide == PeekSide.Right ? 8 : 114;
+            area = new Rect(viewport.Left + left, viewport.Top + 58,
+                Math.Max(80, viewport.Width - left - right), Math.Max(120, viewport.Height - 116));
+        }
+        var bounds = scene.Bounds;
+        if (bounds.Width <= 0 || bounds.Height <= 0 || area.Contains(bounds)) return;
+        double scale = Math.Min(1, Math.Min(area.Width / bounds.Width, area.Height / bounds.Height));
+        Point Fit(Point p) => area.Center + (p - bounds.Center) * scale;
+        void FitFaces(List<FaceData> faces)
+        {
+            for (int i = 0; i < faces.Count; i++)
+            {
+                var face = faces[i]; face.Points = face.Points.Select(Fit).ToList(); faces[i] = face;
+            }
+        }
+        // A single scale/translation keeps both sides of the hinge coincident at every animation frame.
+        FitFaces(scene.Body); FitFaces(scene.Peek);
+        for (int i = 0; i < scene.Outline.Count; i++) scene.Outline[i] = Fit(scene.Outline[i]);
+        scene.HingeStart = Fit(scene.HingeStart); scene.HingeEnd = Fit(scene.HingeEnd);
     }
 
     public IReadOnlyDictionary<FaceDir, Rect> FaceButtonBounds(int w, int h, CubeNxN cube)
+        => FaceButtonBounds(w, h, BuildInspectionScene(w, h, cube));
+
+    private IReadOnlyDictionary<FaceDir, Rect> FaceButtonBounds(int w, int h, InspectionScene scene)
     {
         if (w < 900 || h < 700) return new Dictionary<FaceDir, Rect>();
         var viewport = InspectionViewport(w, h);
-        var body = BoundsOf(BuildFaces(w, h, cube, null));
-        var flap = BoundsOf(BuildPeekFaces(w, h, cube));
+        var assembly = scene.Bounds;
         const double width = 96, height = 32, gap = 18;
         Rect At(double x, double y) => new(Math.Clamp(x, viewport.Left, viewport.Right - width),
             Math.Clamp(y, viewport.Top, viewport.Bottom - height), width, height);
         var result = new Dictionary<FaceDir, Rect>();
-        foreach (var (side, face) in HiddenFaceTargets())
+        var targets = HiddenFaceTargets();
+        foreach (var (side, face) in targets)
         {
-            result[face] = PeekFace == face
-                ? side == PeekSide.Below ? At(flap.Center.X - width / 2, flap.Bottom + gap)
-                    : At(flap.Center.X - width / 2, flap.Top - height - gap)
-                : side switch
-                {
-                    PeekSide.Left => At(body.Left - width - gap, body.Center.Y - height / 2),
-                    PeekSide.Right => At(body.Right + gap, body.Center.Y - height / 2),
-                    PeekSide.Above => At(body.Center.X - width / 2, body.Top - height - gap),
-                    _ => At(body.Center.X - width / 2, body.Bottom + gap),
-                };
+            if (PeekFace == face && side is PeekSide.Left or PeekSide.Right)
+            {
+                bool below = targets.ContainsKey(PeekSide.Above);
+                var flap = BoundsOf(scene.Outline);
+                result[face] = At(flap.Center.X - width / 2,
+                    below ? assembly.Bottom + gap : assembly.Top - height - gap);
+            }
+            else result[face] = side switch
+            {
+                PeekSide.Left => At(assembly.Left - width - gap, assembly.Center.Y - height / 2),
+                PeekSide.Right => At(assembly.Right + gap, assembly.Center.Y - height / 2),
+                PeekSide.Above => At(assembly.Center.X - width / 2, assembly.Top - height - gap),
+                _ => At(assembly.Center.X - width / 2, assembly.Bottom + gap),
+            };
         }
         return result;
     }
 
-    internal Rect InspectionBodyBounds(int w, int h, CubeNxN cube) => BoundsOf(BuildFaces(w, h, cube, null));
-    internal Rect InspectionFaceBounds(int w, int h, CubeNxN cube) => BoundsOf(BuildPeekFaces(w, h, cube));
+    internal Rect InspectionBodyBounds(int w, int h, CubeNxN cube) => BoundsOf(BuildInspectionScene(w, h, cube).Body);
+    internal Rect InspectionFaceBounds(int w, int h, CubeNxN cube) => BoundsOf(BuildInspectionScene(w, h, cube).Peek);
+    internal (Point Start, Point End, IReadOnlyList<Point> Outline, FaceDir? AttachedTo) InspectionHinge(int w, int h, CubeNxN cube)
+    {
+        var scene = BuildInspectionScene(w, h, cube);
+        return (scene.HingeStart, scene.HingeEnd, scene.Outline, scene.AttachedTo);
+    }
     internal IReadOnlyList<(StickerHit Hit, Point Center)> MainStickerCenters(int w, int h, CubeNxN cube) =>
-        BuildFaces(w, h, cube, null).Select(f => (new StickerHit(f.Cubie, f.Face),
+        BuildInspectionScene(w, h, cube).Body.Select(f => (new StickerHit(f.Cubie, f.Face),
+            new Point(f.Points.Average(p => p.X), f.Points.Average(p => p.Y)))).ToArray();
+    internal IReadOnlyList<(StickerHit Hit, Point Center)> PeekStickerCenters(int w, int h, CubeNxN cube) =>
+        BuildInspectionScene(w, h, cube).Peek.Select(f => (new StickerHit(f.Cubie, f.Face),
             new Point(f.Points.Average(p => p.X), f.Points.Average(p => p.Y)))).ToArray();
 
-    private List<FaceData> BuildPeekFaces(int w, int h, CubeNxN cube)
+    private void DrawPeekSupport(DrawingContext dc, int w, int h, InspectionScene scene)
     {
-        var faces = new List<FaceData>();
-        if (PeekFace is not { } direction) return faces;
-        var camera = new Camera();
-        bool horizontal = ExpandedSide is PeekSide.Above or PeekSide.Below;
-        float sign = ExpandedSide is PeekSide.Left or PeekSide.Above ? -1 : 1;
-        float angle = PeekAngle * sign;
-        Vector3 Unfold(Vector3 p)
-        {
-            // A real 45-degree hinge transform in the face's own readable coordinate frame.
-            var pivot = horizontal ? new Vector3(0, ExpandedSide == PeekSide.Below ? 1.6f : -1.6f, 0)
-                : new Vector3(ExpandedSide == PeekSide.Left ? 1.6f : -1.6f, 0, 0);
-            var relative = p - pivot;
-            return pivot + (horizontal ? relative.RotateX(angle) : relative.RotateY(angle));
-        }
-        float cell = 3f / cube.Size;
-        for (int row = 0; row < cube.Size; row++)
-        for (int col = 0; col < cube.Size; col++)
-        {
-            float x = -1.5f + (col + 0.5f) * cell, y = 1.5f - (row + 0.5f) * cell;
-            var points = new List<Point>();
-            float depth = 0;
-            foreach (var (dx, dy) in new[] { (-1, 1), (1, 1), (1, -1), (-1, -1) })
-            {
-                var p = Unfold(new Vector3(x + dx * cell * 0.45f, y + dy * cell * 0.45f, 0));
-                var (screen, z) = camera.Project(p, w, h);
-                points.Add(new Point(screen.X, screen.Y)); depth += z;
-            }
-            var cubie = CubeFaceLayout.Sticker(cube, direction, row, col);
-            faces.Add(new FaceData { Cubie = cubie, Face = direction, Color = cubie.FaceColors[(int)direction],
-                Points = points, Depth = depth / 4 });
-        }
-        // Keep the auxiliary face separate from both the main cube and the native panels, at every zoom.
-        FitFaces(faces, InspectionAreas(w, h).Face, true);
-        return faces;
-    }
-
-    private void DrawPeekSupport(DrawingContext dc, int w, int h, List<FaceData> cube, List<FaceData> peek)
-    {
-        if (peek.Count == 0) return;
-        var bounds = BoundsOf(peek);
-        var body = BoundsOf(cube);
-        var guide = new Pen(new SolidColorBrush(Color.FromArgb(150, 88, 168, 195)), 1.3) { DashStyle = DashStyle.Dash };
-        bool side = ExpandedSide is PeekSide.Left or PeekSide.Right;
-        if (side)
-        {
-            double from = ExpandedSide == PeekSide.Left ? body.Left : body.Right;
-            double to = ExpandedSide == PeekSide.Left ? bounds.Right : bounds.Left;
-            dc.DrawLine(guide, new Point(from, body.Center.Y - 30), new Point(to, bounds.Center.Y - 30));
-            dc.DrawLine(guide, new Point(from, body.Center.Y + 30), new Point(to, bounds.Center.Y + 30));
-        }
-        else
-        {
-            bool down = ExpandedSide == PeekSide.Below;
-            double from = down ? body.Bottom : body.Top, to = down ? bounds.Top : bounds.Bottom;
-            dc.DrawLine(guide, new Point(body.Center.X - 30, from), new Point(bounds.Center.X - 30, to));
-            dc.DrawLine(guide, new Point(body.Center.X + 30, from), new Point(bounds.Center.X + 30, to));
-        }
-        dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(210, 12, 22, 36)),
-            new Pen(new SolidColorBrush(Color.FromRgb(67, 104, 130)), 1), bounds.Inflate(8), 8, 8);
-        var text = new FormattedText($"{FacePeekName(PeekFace!.Value)} · 45°",
+        if (scene.Peek.Count == 0) return;
+        dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(210, 12, 22, 36)),
+            new Pen(new SolidColorBrush(Color.FromRgb(67, 104, 130)), 1.2), CreatePolygon(scene.Outline));
+        dc.DrawLine(new Pen(Brushes.LightCyan, 2), scene.HingeStart, scene.HingeEnd);
+        if (!FaceButtonBounds(w, h, scene).TryGetValue(PeekFace!.Value, out var button)) return;
+        var text = new FormattedText($"{PeekFaceLabel(PeekFace.Value)} · 45°",
             System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface("Segoe UI"), 11, Brushes.LightCyan);
-        dc.DrawText(text, new Point(bounds.Center.X - text.Width / 2,
-            ExpandedSide == PeekSide.Below ? bounds.Top - 24 : bounds.Bottom + 10));
+        dc.DrawText(text, new Point(button.Center.X - text.Width / 2,
+            button.Top < scene.Bounds.Top ? button.Bottom + 3 : button.Top - 18));
     }
 
+    public string PeekFaceLabel(FaceDir face) => FacePeekName(NotationFrame.ToDisplay(face));
     public static string FacePeekName(FaceDir face) => face switch
     {
         FaceDir.Front => "앞면 F", FaceDir.Back => "뒷면 B", FaceDir.Left => "왼쪽 면 L",
         FaceDir.Right => "오른쪽 면 R", FaceDir.Up => "윗면 U", _ => "아랫면 D",
     };
-
-    internal IReadOnlyList<(StickerHit Hit, Point Center)> PeekStickerCenters(int w, int h, CubeNxN cube) =>
-        BuildPeekFaces(w, h, cube).Select(f => (new StickerHit(f.Cubie, f.Face),
-            new Point(f.Points.Average(p => p.X), f.Points.Average(p => p.Y)))).ToArray();
 }

@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using CubeGame.Avalonia.AI;
 using CubeGame.Avalonia.Render;
 using CubeGame.Avalonia.Scene;
 
@@ -35,7 +36,8 @@ public sealed class FacePeekPanel : Canvas
         }
     }
 
-    public void Refresh(IReadOnlyDictionary<FaceDir, Rect> positions, FaceDir? expanded, bool busy)
+    public void Refresh(IReadOnlyDictionary<FaceDir, Rect> positions, FaceDir? expanded, bool busy,
+        CubeNotationFrame? notationFrame = null)
     {
         foreach (var (face, button) in _buttons)
         {
@@ -43,10 +45,11 @@ public sealed class FacePeekPanel : Canvas
             button.IsVisible = true;
             SetLeft(button, bounds.X); SetTop(button, bounds.Y);
             button.Width = bounds.Width; button.Height = bounds.Height;
-            string name = face switch { FaceDir.Left => "왼쪽 L", FaceDir.Right => "오른쪽 R", FaceDir.Back => "뒷면 B",
+            var displayed = (notationFrame ?? CubeNotationFrame.Identity).ToDisplay(face);
+            string name = displayed switch { FaceDir.Left => "왼쪽 L", FaceDir.Right => "오른쪽 R", FaceDir.Back => "뒷면 B",
                 FaceDir.Down => "아래 D", FaceDir.Up => "위 U", _ => "앞면 F" };
             button.Content = expanded == face ? name + " 접기" : name;
-            AutomationProperties.SetName(button, $"{CubeRenderer.FacePeekName(face)} {(expanded == face ? "접기" : "펼치기")}");
+            AutomationProperties.SetName(button, $"{CubeRenderer.FacePeekName(displayed)} {(expanded == face ? "접기" : "펼치기")}");
             button.Background = expanded == face ? Active : Normal;
             button.IsEnabled = !busy;
         }

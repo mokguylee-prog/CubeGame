@@ -22,6 +22,13 @@ public sealed class CubeNotationFrame
 
     public RubikNotation.Move ToDisplay(RubikNotation.Move world) => Map(world, ToFrame);
     public RubikNotation.Move ToModel(RubikNotation.Move display) => Map(display, ToWorld);
+    public FaceDir ToDisplay(FaceDir face) => MapFace(face, ToFrame);
+    public FaceDir ToModel(FaceDir face) => MapFace(face, ToWorld);
+    private static FaceDir MapFace(FaceDir face, Func<GridPoint, GridPoint> transform)
+    {
+        var normal = transform(CubeAlgorithmTools.Normal(face));
+        return Enum.GetValues<FaceDir>().Single(f => CubeAlgorithmTools.Normal(f) == normal);
+    }
     private static RubikNotation.Move Map(RubikNotation.Move move, Func<GridPoint, GridPoint> transform)
     {
         var axis = transform(move.Axis switch { LayerAxis.X => new(1, 0, 0), LayerAxis.Y => new(0, 1, 0), _ => new(0, 0, 1) });
@@ -63,8 +70,7 @@ public sealed class CubeNotationFrame
             Array.Fill(target.FaceColors, global::Avalonia.Media.Colors.Transparent);
             foreach (var face in Enum.GetValues<FaceDir>())
             {
-                var normal = ToFrame(CubeAlgorithmTools.Normal(face));
-                var mapped = Enum.GetValues<FaceDir>().Single(f => CubeAlgorithmTools.Normal(f) == normal);
+                var mapped = ToDisplay(face);
                 target.FaceColors[(int)mapped] = original.FaceColors[(int)face];
             }
         }

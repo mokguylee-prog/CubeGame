@@ -16,9 +16,9 @@ public class Overlay
     // ── 그리기 진입점 ───────────────────────────────────────────────────
     public void Draw(DrawingContext dc, int w, int h,
                      GameState state, string frontFace,
-                     SolveController solver, bool showFrontFace = true)
+                     SolveController solver, bool showFrontFace = true, bool greenFront = false)
     {
-        DrawText(dc, "기본 방향: U 흰색 · F 주황 · R 초록", new Typeface("Segoe UI"), 12,
+        DrawText(dc, greenFront ? "표기 기준: U 흰색 · F 초록 · R 빨강" : "기본 방향: U 흰색 · F 주황 · R 초록", new Typeface("Segoe UI"), 12,
             new SolidColorBrush(Colors.LightGray), 20, 18);
         DrawActionButtons(dc, state);
         if (showFrontFace) DrawFrontFace(dc, w, h, frontFace);

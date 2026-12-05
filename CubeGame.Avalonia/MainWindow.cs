@@ -529,6 +529,7 @@ public partial class MainWindow : Window
     private void SyncNotationReference()
     {
         var frame = _notationReference.ActiveFrame;
+        _renderer.NotationFrame = frame;
         _solverPanel?.SetNotationReference(frame, _notationReference.Enabled);
         _layerPanel?.SetNotationReference(frame, _notationReference.Enabled);
         if (_solutionBox is not null)
@@ -805,7 +806,8 @@ public partial class MainWindow : Window
             bool busy = IsColorPickerOpen || _w._scrambling || _w._turn is not null || _w._solver.IsRunning;
             _w._sizePanel?.Refresh(_w._cube.Size, busy);
             _w._layerPanel?.Refresh(_w._cube.Size, busy);
-            _w._facePeekPanel.Refresh(r.FaceButtonBounds((int)Bounds.Width, (int)Bounds.Height, _w._cube), r.PeekFace, busy);
+            _w._facePeekPanel.Refresh(r.FaceButtonBounds((int)Bounds.Width, (int)Bounds.Height, _w._cube), r.PeekFace, busy,
+                _w._notationReference.ActiveFrame);
         }
 
         // ── 렌더 ─────────────────────────────────────────────────────────
@@ -818,7 +820,7 @@ public partial class MainWindow : Window
             _w._renderer.Render(dc, (int)w, (int)h, _w._cube, _w._turn, _selectedSticker);
             _w._overlay.Draw(dc, (int)w, (int)h, _w._game,
                 _w._renderer.GetFrontFaceName(),
-                _w._solver, showFrontFace: _w._renderer.PeekFace is null);
+                _w._solver, showFrontFace: _w._renderer.PeekFace is null, greenFront: _w._notationReference.Enabled);
         }
 
         // ── 우주 터널 배경 ────────────────────────────────────────────────

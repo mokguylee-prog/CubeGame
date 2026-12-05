@@ -230,11 +230,7 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
             Assert.Equal(size * size, cells.Count);
             var body = renderer.InspectionBodyBounds(width, height, cube);
             var flap = renderer.InspectionFaceBounds(width, height, cube);
-            Assert.True(renderer.ExpandedSide switch
-            {
-                CubeRenderer.PeekSide.Left => flap.Right < body.Left, CubeRenderer.PeekSide.Right => flap.Left > body.Right,
-                CubeRenderer.PeekSide.Below => flap.Top > body.Bottom, _ => flap.Bottom < body.Top,
-            });
+            AssertAttachedHinge(renderer, width, height, cube);
             var buttons = renderer.FaceButtonBounds(width, height, cube);
             Assert.All(buttons.Values, b => Assert.False(b.Intersects(body) || b.Intersects(flap)));
             for (int row = 0; row < size; row++)
@@ -329,7 +325,7 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
             Assert.Equal(CubeRenderer.PeekSide.Left, renderer.ExpandedSide);
             var body = renderer.InspectionBodyBounds(1160, 900, cube);
             var face = renderer.InspectionFaceBounds(1160, 900, cube);
-            Assert.True(face.Right < body.Left);
+            AssertAttachedHinge(renderer, 1160, 900, cube);
             renderer.Rotate(0, 0.01f);
             Assert.Null(renderer.PeekFace);
             Assert.Null(renderer.ExpandedSide);
@@ -505,6 +501,97 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
         host.Window.MouseDown(point, MouseButton.Right);
         host.Window.MouseUp(point, MouseButton.Right);
         Assert.Single(moves);
+    }, CancellationToken.None);
+
+    private static void AssertAttachedHinge(CubeRenderer renderer, int width, int height, CubeNxN cube)
+    {
+        var hinge = renderer.InspectionHinge(width, height, cube);
+        Assert.NotNull(hinge.AttachedTo);
+        Assert.Equal(4, hinge.Outline.Count);
+        double Distance(Point a, Point b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+        Assert.Contains(hinge.Outline, p => Distance(p, hinge.Start) < 0.002);
+        Assert.Contains(hinge.Outline, p => Distance(p, hinge.End) < 0.002);
+        var body = renderer.InspectionBodyBounds(width, height, cube).Inflate(12);
+        Assert.True(body.Contains(hinge.Start) && body.Contains(hinge.End),
+            $"Shared edge {hinge.Start} / {hinge.End} must remain at the cube {body}.");
+    }
+
+    [Theory]
+    [InlineData(3)] [InlineData(4)] [InlineData(5)]
+    public Task Doors_keep_their_shared_cube_edge_through_animation_at_every_view_and_zoom(int size) => session.Session.Dispatch(() =>
+    {
+        var cube = new CubeNxN(size); CubeColorScheme.ResetForPlay(cube);
+        var renderer = new CubeRenderer();
+        string initial = CubeStateCodec.Fingerprint(cube);
+        foreach (var preset in Enum.GetValues<CubeViewPreset>())
+        foreach (int wheel in new[] { -20, 0, 20 })
+        {
+            renderer.ResetView(); renderer.ZoomByWheel(wheel);
+            Assert.True(renderer.TrySetViewPreset(preset, cube));
+            var view = renderer.CaptureView();
+            foreach (var (side, face) in renderer.HiddenFaceTargets())
+            {
+                renderer.TogglePeek(face);
+                foreach (float elapsed in new[] { 0f, 0.04f, 0.04f, 0.08f, 0.08f })
+                {
+                    renderer.AdvancePeek(elapsed);
+                    AssertAttachedHinge(renderer, 1080, 880, cube);
+                    var body = renderer.InspectionBodyBounds(1080, 880, cube);
+                    var flap = renderer.InspectionFaceBounds(1080, 880, cube);
+                    var buttons = renderer.FaceButtonBounds(1080, 880, cube).Values.ToArray();
+                    Assert.All(buttons, b => Assert.False(b.Intersects(body) || b.Intersects(flap)));
+                    for (int i = 0; i < buttons.Length; i++)
+                    for (int j = i + 1; j < buttons.Length; j++) Assert.False(buttons[i].Intersects(buttons[j]));
+                }
+                if (preset == CubeViewPreset.Reference && face == FaceDir.Back)
+                {
+                    Assert.Equal(CubeRenderer.PeekSide.Right, side);
+                    Assert.Equal(FaceDir.Right, renderer.InspectionHinge(1080, 880, cube).AttachedTo);
+                }
+                foreach (var cell in renderer.PeekStickerCenters(1080, 880, cube))
+                {
+                    var picked = renderer.HitTestSticker(cell.Center, 1080, 880, cube);
+                    Assert.True(picked is { } hit && hit.Face == face && ReferenceEquals(hit.Cubie, cell.Hit.Cubie),
+                        $"{size}×{size} {preset} {face} must keep every unfolded sticker editable.");
+                }
+                renderer.ClosePeek();
+            }
+            Assert.Equal(view.Zoom, renderer.Zoom);
+            Assert.Equal(view.Xz, renderer.CaptureView().Xz);
+        }
+        Assert.Equal(initial, CubeStateCodec.Fingerprint(cube));
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Green_reference_renames_buttons_and_preview_without_changing_the_actual_face() => session.Session.Dispatch(() =>
+    {
+        var cube = new CubeNxN(); CubeColorScheme.ResetForPlay(cube);
+        var frame = CubeNotationFrame.GreenFront(cube)!;
+        var renderer = new CubeRenderer { NotationFrame = frame };
+        var chosen = new List<FaceDir>();
+        var panel = new FacePeekPanel(f => { chosen.Add(f); renderer.TogglePeek(f); });
+        using var host = new TestHost(panel);
+        var expected = new Dictionary<FaceDir, string> { [FaceDir.Left] = "뒷면 B", [FaceDir.Back] = "오른쪽 R", [FaceDir.Down] = "아래 D" };
+        panel.Refresh(renderer.FaceButtonBounds(1160, 900, cube), null, false, frame);
+        foreach (var button in panel.Children.OfType<Button>().Where(b => b.IsVisible))
+        {
+            var actual = (FaceDir)button.Tag!;
+            Assert.Equal(expected[actual], button.Content);
+        }
+        var rear = panel.Children.OfType<Button>().Single(b => Equals(b.Tag, FaceDir.Back));
+        rear.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(FaceDir.Back, Assert.Single(chosen));
+        Assert.Equal(FaceDir.Back, renderer.PeekFace);
+        Assert.Equal("오른쪽 면 R", renderer.PeekFaceLabel(FaceDir.Back));
+        Assert.Equal("Left", renderer.GetFrontFaceName()); // Orange model F is reference L.
+        renderer.AdvancePeek(1);
+        panel.Refresh(renderer.FaceButtonBounds(1160, 900, cube), renderer.PeekFace, false, frame);
+        Assert.Equal("오른쪽 R 접기", rear.Content);
+        renderer.NotationFrame = CubeNotationFrame.Identity;
+        panel.Refresh(renderer.FaceButtonBounds(1160, 900, cube), renderer.PeekFace, false);
+        Assert.Equal("뒷면 B 접기", rear.Content);
+        Assert.Equal("뒷면 B", renderer.PeekFaceLabel(FaceDir.Back));
+        Assert.Equal("Front", renderer.GetFrontFaceName());
     }, CancellationToken.None);
 
     private static Point ButtonCenter(Button button, Window window) =>

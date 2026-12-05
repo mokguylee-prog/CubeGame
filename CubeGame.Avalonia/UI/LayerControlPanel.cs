@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -19,6 +20,7 @@ public sealed class LayerControlPanel : ThemeVariantScope
     private readonly StackPanel _rows = new() { Spacing = 5 };
     private readonly List<Button> _buttons = new();
     private readonly TextBlock _title;
+    private readonly Run _referenceName = new() { FontWeight = FontWeight.Bold };
     private CubeNotationFrame _frame = CubeNotationFrame.Identity;
     private int _size;
 
@@ -35,9 +37,13 @@ public sealed class LayerControlPanel : ThemeVariantScope
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         _title = new TextBlock
         {
-            Text = "층 회전 · 주황 정면 기준", Foreground = Brushes.White, FontSize = 12,
+            Foreground = Brushes.White, FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        _title.Inlines!.Add(new Run("층 회전 · "));
+        _title.Inlines.Add(_referenceName);
+        _title.Inlines.Add(new Run(" 정면 기준"));
+        SetNotationReference(CubeNotationFrame.Identity, false);
         header.Children.Add(_title);
         var reverseHint = new TextBlock
         {
@@ -60,7 +66,8 @@ public sealed class LayerControlPanel : ThemeVariantScope
     public void SetNotationReference(CubeNotationFrame frame, bool greenFront)
     {
         _frame = frame;
-        _title.Text = greenFront ? "층 회전 · 녹색 정면 기준" : "층 회전 · 주황 정면 기준";
+        _referenceName.Text = greenFront ? "녹색" : "주황";
+        _referenceName.Foreground = new SolidColorBrush(CubeColorScheme.Choices.Single(c => c.Code == (greenFront ? 'G' : 'O')).Color);
     }
 
     public void Refresh(int size, bool busy)

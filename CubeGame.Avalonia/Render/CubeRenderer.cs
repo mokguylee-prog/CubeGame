@@ -33,6 +33,7 @@ public partial class CubeRenderer
 
     public void Rotate(float dx, float dy)
     {
+        if (dx != 0 || dy != 0) CompleteViewTransition();
         if (dx != 0 || dy != 0) ClosePeek();
         _viewX = _viewX.RotateX(dx).RotateY(dy);
         _viewY = _viewY.RotateX(dx).RotateY(dy);
@@ -47,6 +48,7 @@ public partial class CubeRenderer
 
     public void ResetViewAngle()
     {
+        _transitionTo = null;
         _viewX = DefaultView(Vector3.UnitX);
         _viewY = DefaultView(Vector3.UnitY);
         _viewZ = DefaultView(Vector3.UnitZ);
@@ -54,18 +56,21 @@ public partial class CubeRenderer
 
     public ViewState CaptureView()
     {
+        // 애니메이션 중에도 저장·복사는 목적지 각도를 씁니다.
+        var (vx, vy, vz) = _transitionTo ?? (_viewX, _viewY, _viewZ);
         return new ViewState
         {
             ProjectionVersion = 1,
             Zoom = Zoom,
-            Xx = _viewX.X, Xy = _viewX.Y, Xz = _viewX.Z,
-            Yx = _viewY.X, Yy = _viewY.Y, Yz = _viewY.Z,
-            Zx = _viewZ.X, Zy = _viewZ.Y, Zz = _viewZ.Z
+            Xx = vx.X, Xy = vx.Y, Xz = vx.Z,
+            Yx = vy.X, Yy = vy.Y, Yz = vy.Z,
+            Zx = vz.X, Zy = vz.Y, Zz = vz.Z
         };
     }
 
     public void RestoreView(ViewState? state)
     {
+        _transitionTo = null;
         if (state is null)
         {
             ResetView();

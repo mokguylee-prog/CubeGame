@@ -14,7 +14,9 @@ public sealed class ViewPresetPanel : Border
 {
     private readonly Dictionary<CubeViewPreset, Button> _buttons = new();
 
-    public ViewPresetPanel(Action<CubeViewPreset> choose)
+    private readonly Button _flip;
+
+    public ViewPresetPanel(Action<CubeViewPreset> choose, Action? flip = null)
     {
         Width = 278; Height = 98;
         Margin = new Thickness(10, 340, 0, 0);
@@ -27,7 +29,7 @@ public sealed class ViewPresetPanel : Border
         Padding = new Thickness(9, 6);
         var layout = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,8,*"),
+            ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*"),
             RowDefinitions = new RowDefinitions("18,4,28,4,28"),
         };
         Child = layout;
@@ -35,18 +37,34 @@ public sealed class ViewPresetPanel : Border
         {
             Text = "보기 변경", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White,
         };
-        Grid.SetColumnSpan(title, 3);
+        Grid.SetColumnSpan(title, 5);
         layout.Children.Add(title);
         Add("시점 초기화", CubeViewPreset.Reference, 0, 2);
         Add("녹색 정면", CubeViewPreset.GreenFront, 2, 2);
-        Add("녹색 왼쪽 · 빨강 오른쪽", CubeViewPreset.GreenRed, 0, 4, 3);
+        Add("녹색 왼쪽 · 빨강 오른쪽", CubeViewPreset.GreenRed, 0, 4, 5);
+        _flip = new Button
+        {
+            Content = "180° 반전", FontSize = 12, Padding = new Thickness(3),
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            Background = new SolidColorBrush(Color.FromRgb(70, 52, 105)), Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(140, 115, 190)), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+        };
+        AutomationProperties.SetName(_flip, "180° 반전 보기");
+        ToolTip.SetTip(_flip, "큐브를 위아래로 180° 뒤집어 흰색과 노랑의 위치를 바꿔 봅니다. 정면 면과 기울기는 그대로이며 좌우 면도 바뀝니다.\n" +
+            "한 번 더 누르면 원래 보기로 돌아옵니다. " +
+            "회전 표기 기준·색상·해법 진행·회전 기록은 바뀌지 않습니다.");
+        _flip.Click += (_, _) => flip?.Invoke();
+        Grid.SetColumn(_flip, 4); Grid.SetRow(_flip, 2);
+        layout.Children.Add(_flip);
         Refresh(CubeViewPreset.Reference);
 
         void Add(string label, CubeViewPreset preset, int column, int row, int span = 1)
         {
             var button = new Button
             {
-                Content = label, Tag = preset, FontSize = 12, Padding = new Thickness(5, 3),
+                Content = label, Tag = preset, FontSize = 12, Padding = new Thickness(3),
                 HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 Background = new SolidColorBrush(Color.FromRgb(42, 45, 58)), Foreground = Brushes.White,

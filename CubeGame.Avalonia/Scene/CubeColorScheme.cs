@@ -28,11 +28,17 @@ public static class CubeColorScheme
         foreach (int layer in cube.Layers) cube.RotateLayer(LayerAxis.Y, layer, false);
     }
 
-    public static bool TryGetGreenFrame(CubeNxN cube, out Frame frame)
+    public static bool TryGetGreenFrame(CubeNxN cube, out Frame frame) => TryGetFrame(cube, 'G', 'W', 'R', out frame);
+
+    /// <summary>시점 초기화 기준: 현재 센터색으로 흰색 위(U)·주황 앞(F)·녹색 오른쪽(R) 방향을 찾습니다.</summary>
+    public static bool TryGetReferenceFrame(CubeNxN cube, out Frame frame) => TryGetFrame(cube, 'O', 'W', 'G', out frame);
+
+    private static bool TryGetFrame(CubeNxN cube, char frontCode, char upCode, char rightCode, out Frame frame)
     {
         frame = default;
-        var green = CenterNormal(cube, 'G'); var white = CenterNormal(cube, 'W'); var red = CenterNormal(cube, 'R');
-        if (green is not { } front || white is not { } up || red is not { } right ||
+        var frontNormal = CenterNormal(cube, frontCode); var upNormal = CenterNormal(cube, upCode);
+        var rightNormal = CenterNormal(cube, rightCode);
+        if (frontNormal is not { } front || upNormal is not { } up || rightNormal is not { } right ||
             (Vector3.Cross(right, up) + front).Length > 0.001f || Math.Abs(Vector3.Dot(front, up)) > 0.001f)
             return false;
         frame = new(front, up, right);

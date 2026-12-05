@@ -31,9 +31,8 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     private SolveStage[]? _renderedStages;
     private int _renderedSize;
     private readonly Button _solve;
-    private readonly Button _process;
-    private readonly Button _stop;
-    private readonly Grid _buttons;
+    private readonly Button _saveJson;
+    private readonly Button _loadJson;
     private readonly Button _copyState;
     private readonly Button _copySolution;
     private readonly TextBox _stateCode;
@@ -45,14 +44,15 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     private bool _scrambling;
     private string? _solveTip;
     private bool _turning;
-    private bool? _historyButtonLayout;
     private DateTime _stateCopiedUntil;
     private DateTime _solutionCopiedUntil;
     private List<RubikNotation.TokenSpan> _solutionSpans = new();
     private int _highlightedTurn = int.MinValue;
 
-    public CubeSolvePanel(SolveController solver, LocalModelSetup setup, Action solve, Action process, Action stop,
-        Func<string, Task<bool>> copy, Func<string, Task<bool>> copySolution)
+    /// <summary>처리·중지·역방향 재생은 스텝 패널(<see cref="UI.PlaybackBanner"/>)에 있습니다.</summary>
+    public CubeSolvePanel(SolveController solver, LocalModelSetup setup, Action solve,
+        Func<string, Task<bool>> copy, Func<string, Task<bool>> copySolution,
+        Action? saveJson = null, Action? loadJson = null)
     {
         _solver = solver;
         _setup = setup;
@@ -144,22 +144,10 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         };
         controls.Children.Add(_setupBox);
 
-        _buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
         _solve = ActionButton("풀기", Color.FromRgb(28, 75, 165));
-        _process = ActionButton("처리", Color.FromRgb(25, 105, 65));
-        _stop = ActionButton("중지", Color.FromRgb(135, 35, 35));
         _solve.Click += (_, _) => { solve(); Refresh(); };
-        _process.Click += (_, _) => { process(); Refresh(); };
-        _stop.Click += (_, _) => { stop(); Refresh(); };
         ToolTip.SetTip(_solve, "로컬 모델로 해법을 계산하여 표시합니다.");
-        ToolTip.SetTip(_process, "계산된 수순을 실행합니다. 중지 후에는 남은 수순을 이어서 실행합니다.");
-        ToolTip.SetTip(_stop, "계산이나 수순 실행을 중지합니다. 해법은 계속 표시됩니다.");
-        _buttons.Children.Add(_solve);
-        Grid.SetColumn(_process, 2);
-        _buttons.Children.Add(_process);
-        Grid.SetColumn(_stop, 4);
-        _buttons.Children.Add(_stop);
-        controls.Children.Add(_buttons);
+        controls.Children.Add(_solve);
         _model = Label("", 11);
         _model.Foreground = new SolidColorBrush(Color.FromRgb(150, 215, 220));
         _model.MinHeight = 30;
@@ -189,6 +177,20 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         legend.LineHeight = 15;
         legend.Foreground = new SolidColorBrush(Color.FromRgb(175, 190, 215));
         state.Children.Add(legend);
+        _saveJson = ActionButton("JSON 저장", Color.FromRgb(30, 80, 95));
+        _loadJson = ActionButton("JSON 불러오기", Color.FromRgb(70, 60, 110));
+        _saveJson.Height = _loadJson.Height = 28;
+        _saveJson.FontSize = _loadJson.FontSize = 12;
+        _saveJson.Click += (_, _) => saveJson?.Invoke();
+        _loadJson.Click += (_, _) => loadJson?.Invoke();
+        ToolTip.SetTip(_saveJson, "현재 큐브 상태 코드(여섯 면)와 조각 배치·보기·입력 조건을 .json 파일로 저장합니다.");
+        ToolTip.SetTip(_loadJson, ".json 파일의 큐브 상태를 불러옵니다. 크기가 다르면 그 크기로 바꾸며,\n" +
+            "준비된 해법과 회전 기록은 새 상태에 맞지 않으므로 지웁니다. StateCode만 있는 파일도 불러올 수 있습니다.");
+        var files = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*"), Margin = new Thickness(0, 2, 0, 0) };
+        files.Children.Add(_saveJson);
+        Grid.SetColumn(_loadJson, 2);
+        files.Children.Add(_loadJson);
+        state.Children.Add(files);
         Grid.SetRow(state, 1);
         layout.Children.Add(state);
 
@@ -272,15 +274,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         _localMode.IsEnabled = _lblMode.IsEnabled = _cfopMode.IsEnabled = _historyMode.IsEnabled = idle;
         _solve.IsEnabled = idle && (_solver.Method != SolveMethod.LocalModel || _setup.IsReady);
         RefreshSetup();
-        _process.IsEnabled = idle && _solver.CanProcess;
-        _stop.IsEnabled = _solver.IsRunning || _scrambling;
-        if (_historyButtonLayout != _solver.UseHistoryMode)
-        {
-            _historyButtonLayout = _solver.UseHistoryMode;
-            _buttons.ColumnDefinitions = new ColumnDefinitions(_solver.UseHistoryMode ? "*,8,80" : "*,8,*,8,*");
-            _process.IsVisible = !_solver.UseHistoryMode;
-            Grid.SetColumn(_stop, _solver.UseHistoryMode ? 2 : 4);
-        }
+        _loadJson.IsEnabled = idle;
         string solveLabel = _solver.UseHistoryMode ? "역수순 재생 시작" : "풀기";
         if (!Equals(_solve.Content, solveLabel)) _solve.Content = solveLabel;
         string model = _solver.UseHistoryMode ? $"누적 회전 기록: {_solver.HistoryCount}회\n선택하면 역수순을 미리 보여줍니다."
@@ -369,7 +363,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         PipelineStep.Parity => "패리티 보정 중",
         PipelineStep.MovesGen => "2. 해법 탐색 중",
         PipelineStep.Verifying => "3. 해법 검증 중",
-        PipelineStep.Ready => "해법 준비 완료 · 처리 버튼으로 실행",
+        PipelineStep.Ready => "해법 준비 완료 · 스텝 패널 순방향으로 실행",
         PipelineStep.Executing => "4. 해법 재생 중",
         PipelineStep.Done => "풀이 완료",
         PipelineStep.Failed => "풀이 오류",

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +11,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using CubeGame.Avalonia.AI;
@@ -40,7 +42,12 @@ public partial class MainWindow : Window
     private int? _previousRandomCount;
     private bool _turnIsHistoryUndo;
     private bool _turnFromSolver;
+    private float _flipRemaining;           // 180° 위아래 반전 애니메이션의 남은 각도(라디안)
+    private int _flipAxis;                  // 반전 중인 큐브 축(정면을 향한 축)
+    private readonly UiSettingsStore.UiSettings _uiSettings;
     private static readonly Random Rng = new();
+    private static readonly FilePickerFileType JsonFileType = new("큐브 상태 JSON")
+        { Patterns = ["*.json"], MimeTypes = ["application/json"], AppleUniformTypeIdentifiers = ["public.json"] };
 
     // ── 솔루션 직접 입력 — 네이티브 TextBox ──────────────────────────
     private TextBox? _solutionBox;
@@ -86,7 +93,8 @@ public partial class MainWindow : Window
         _colorPicker = new StickerColorPicker(_cubeView.ChooseColor, _cubeView.CloseColorPicker,
             _cubeView.ReleaseColorInput, _cubeView.ClearColorInputs);
         _facePeekPanel = new FacePeekPanel(_cubeView.ToggleFacePeek);
-        _viewPresetPanel = new ViewPresetPanel(ApplyViewPreset);
+        _viewPresetPanel = new ViewPresetPanel(ApplyViewPreset, StartViewFlip);
+        _uiSettings = UiSettingsStore.Load(_stateDirectory);
 
         _solutionBox = new TextBox
         {
@@ -123,12 +131,23 @@ public partial class MainWindow : Window
         };
         grid.Children.Add(_zoomLabel);
         grid.Children.Add(CreateSolutionButtons());
-        _solverPanel = new CubeSolvePanel(_solver, _modelSetup, AiSolve, ProcessSolution, StopWork,
-            CopyToClipboardAsync, CopySolutionToClipboardAsync);
+        _solverPanel = new CubeSolvePanel(_solver, _modelSetup, AiSolve,
+            CopyToClipboardAsync, CopySolutionToClipboardAsync,
+            () => _ = SaveStateJsonAsync(), () => _ = LoadStateJsonAsync());
         _ = _modelSetup.CheckAsync();
         _solverPanel.UpdateStateCode(CubeStateCodec.Describe(_cube));
         grid.Children.Add(_solverPanel);
-        _playbackBanner = new PlaybackBanner(300, () => StepPlayback(-1), () => StepPlayback(1), SeekPlayback);
+        // 스텝 패널: 이전/다음·위치 이동·순방향/중지/역방향·재생 속도. 손잡이로 큐브 화면 안에서 옮깁니다.
+        _playbackBanner = new PlaybackBanner(300, () => StepPlayback(-1), () => StepPlayback(1), SeekPlayback,
+            ProcessSolution, StopWork,
+            speed => { _uiSettings.PlaybackSpeed = speed; UiSettingsStore.Save(_uiSettings, _stateDirectory); },
+            _uiSettings.StepPanelX is { } x && _uiSettings.StepPanelY is { } y ? new Point(x, y) : null,
+            _uiSettings.PlaybackSpeed,
+            location =>
+            {
+                (_uiSettings.StepPanelX, _uiSettings.StepPanelY) = (location.X, location.Y);
+                UiSettingsStore.Save(_uiSettings, _stateDirectory);
+            });
         grid.Children.Add(_playbackBanner);
         _scramblePanel = new ScramblePanel(StartScramble);
         grid.Children.Add(_scramblePanel);
@@ -254,7 +273,9 @@ public partial class MainWindow : Window
     private void ApplyViewPreset(CubeViewPreset preset)
     {
         _cubeView.CloseColorPicker();
+        _flipRemaining = 0;
         var previous = _notationReference.ActiveFrame;
+        var previousView = _renderer.ViewBasis; // 진행 중인 애니메이션의 현재 각도에서 이어서 돌립니다.
         if (!_notationReference.TryApplyViewPreset(preset, _cube, _renderer))
         {
             _solver.ReportStatus("센터색이 섞여 있어 녹색·빨강 기준 시점을 정할 수 없습니다. 시점 초기화 또는 마우스 드래그를 사용하세요.");
@@ -266,7 +287,20 @@ public partial class MainWindow : Window
         SyncNotationReference();
         if (_game.AutoRotate) _game.ToggleAutoRotate();
         _cubeView.Focus();
-        SaveCubeState();
+        SaveCubeState();                         // 목적지 각도를 저장합니다.
+        _renderer.AnimateViewFrom(previousView); // 색만 바뀌지 않고 큐브가 돌아가며 새 시점으로 이동합니다.
+    }
+
+    /// <summary>큐브를 위아래로 180° 뒤집어 보여 줍니다(흰색↔노랑). 다시 누르면 원래 보기로 돌아옵니다.</summary>
+    private void StartViewFlip()
+    {
+        _cubeView.CloseColorPicker();
+        _renderer.ClosePeek();
+        if (_game.AutoRotate) _game.ToggleAutoRotate();
+        // 정면을 향한 큐브 축으로 180° 돌려 윗면과 아랫면(흰색↔노랑)을 바꿉니다. 정면 면과 기울기는 유지합니다.
+        if (_flipRemaining <= 0) _flipAxis = _renderer.UpsideDownFlipAxis();
+        _flipRemaining += MathF.PI;
+        _cubeView.Focus();
     }
 
     private void ChangeCubeSize(int size)
@@ -388,14 +422,16 @@ public partial class MainWindow : Window
             _notationReference.Enabled ? _notationReference.GreenFrame : null);
     }
 
-    private void ProcessSolution()
+    /// <summary>스텝 패널의 순방향(+1)·역방향(-1) 자동 재생.</summary>
+    private void ProcessSolution(int direction)
     {
         if (_turn is not null || _scrambling)
         {
-            _solver.ReportStatus("회전이나 섞기가 끝난 후 처리를 시작하세요.");
+            _solver.ReportStatus("회전이나 섞기가 끝난 후 재생을 시작하세요.");
             return;
         }
-        _solver.ProcessSolution(_cube);
+        _renderer.ClosePeek();
+        _solver.ProcessSolution(_cube, direction, _notationReference.Enabled ? _notationReference.GreenFrame : null);
     }
 
     private void StepPlayback(int direction)
@@ -417,6 +453,104 @@ public partial class MainWindow : Window
         if (!_solver.RequestPlaybackSeek(position, _cube,
             _notationReference.Enabled ? _notationReference.GreenFrame : null)) return;
         if (_turn is null && _solver.TryApplyPlaybackSeek(_cube, _colorInput)) SaveCubeState();
+    }
+
+    // ── 큐브 상태 JSON 저장 / 불러오기 ───────────────────────────────────
+    private async Task SaveStateJsonAsync()
+    {
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null || !storage.CanSave) { _solver.ReportStatus("이 환경에서는 파일 저장 창을 열 수 없습니다."); return; }
+        // 대화 상자가 열려 있는 동안 상태가 바뀌어도 누른 순간의 상태를 저장합니다.
+        string json = CubeStateStore.Serialize(_cube, _renderer, _colorInput, _notationReference);
+        int size = _cube.Size;
+        try
+        {
+            var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "큐브 상태 JSON 저장",
+                SuggestedFileName = $"cube-{size}x{size}-{DateTime.Now:yyyyMMdd-HHmmss}.json",
+                DefaultExtension = "json",
+                FileTypeChoices = [JsonFileType],
+                ShowOverwritePrompt = true,
+            });
+            if (file is null) return;
+            await using (var stream = await file.OpenWriteAsync())
+            {
+                if (stream.CanSeek) stream.SetLength(0);
+                await using var writer = new StreamWriter(stream);
+                await writer.WriteAsync(json);
+            }
+            _solver.ReportStatus($"큐브 상태를 저장했습니다 · {size}×{size}\n{file.Name}");
+        }
+        catch (Exception error) { _solver.ReportStatus($"JSON 저장 실패: {error.Message}"); }
+    }
+
+    private async Task LoadStateJsonAsync()
+    {
+        if (IsStateBusy) { _solver.ReportStatus("회전·섞기·풀이가 끝난 후 불러오세요."); return; }
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null || !storage.CanOpen) { _solver.ReportStatus("이 환경에서는 파일 열기 창을 열 수 없습니다."); return; }
+        try
+        {
+            var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "큐브 상태 JSON 불러오기", AllowMultiple = false, FileTypeFilter = [JsonFileType, FilePickerFileTypes.All],
+            });
+            if (files.Count == 0) return;
+            string json;
+            await using (var stream = await files[0].OpenReadAsync())
+            using (var reader = new StreamReader(stream)) json = await reader.ReadToEndAsync();
+            ImportStateJson(json, files[0].Name);
+        }
+        catch (Exception error) { _solver.ReportStatus($"JSON 불러오기 실패: {error.Message}"); }
+    }
+
+    private bool IsStateBusy => _turn is not null || _scrambling || _solver.IsRunning || _cubeView.IsColorPickerOpen;
+
+    /// <summary>JSON 큐브 상태를 적용합니다. 검증에 실패하면 현재 큐브·보기·기록을 그대로 둡니다.</summary>
+    internal bool ImportStateJson(string json, string name = "")
+    {
+        if (IsStateBusy) { _solver.ReportStatus("회전·섞기·풀이가 끝난 후 불러오세요."); return false; }
+        var cube = new CubeNxN(3);
+        var renderer = new CubeRenderer();
+        var input = new CubeColorInput();
+        var reference = new CubeNotationReference();
+        bool hadView;
+        try
+        {
+            cube = new CubeNxN(CubeStateStore.ReadSize(json));
+            CubeColorScheme.ResetForPlay(cube);
+            renderer.RestoreView(_renderer.CaptureView());
+            hadView = CubeStateStore.Import(json, cube, renderer, input, reference);
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            _solver.ReportStatus($"JSON 불러오기 실패: {error.Message}");
+            return false;
+        }
+
+        _renderer.ClosePeek();
+        _flipRemaining = 0;
+        if (cube.Size != _cube.Size)
+        {
+            SaveCubeState();               // 지금 크기의 상태는 크기별 저장 파일에 남깁니다.
+            _solver.SetCubeSize(cube.Size);
+            Title = $"3D Cube Game Simulator · {cube.Size}×{cube.Size}";
+        }
+        else _solver.Reset();              // 준비된 해법·회전 기록은 새 상태와 맞지 않습니다.
+        _cube = cube;
+        _renderer.RestoreView(renderer.CaptureView());
+        _notationReference.CopyFrom(reference);
+        if (!hadView) _notationReference.RestoreSelectedView(_cube, _renderer);
+        _colorInput.Restore(_cube, input.Confirmed);
+        _scrambleQueue = null;
+        _scrambleTotal = _scrambleCompleted = 0;
+        if (_game.AutoRotate) _game.ToggleAutoRotate();
+        SyncNotationReference();
+        SaveCubeState();
+        _solver.ReportStatus($"JSON 큐브 상태를 불러왔습니다 · {_cube.Size}×{_cube.Size}" +
+            (string.IsNullOrEmpty(name) ? "" : $"\n{name}") + " · 풀기로 해법을 계산하세요.");
+        return true;
     }
 
     // ── 클립보드 복사 ────────────────────────────────────────────────────
@@ -544,7 +678,7 @@ public partial class MainWindow : Window
     }
 
     private void UpdateDisplayedState() => _solverPanel?.UpdateStateCode(CubeStateCodec.Describe(
-        _notationReference.Enabled ? _notationReference.ActiveFrame.Reorient(_cube) : _cube));
+        _notationReference.ActiveFrame.IsIdentity ? _cube : _notationReference.ActiveFrame.Reorient(_cube)));
 
     // ════════════════════════════════════════════════════════════════════
     //  렌더링 + 게임 루프
@@ -750,6 +884,17 @@ public partial class MainWindow : Window
             var inp = _w._input;
             var r   = _w._renderer;
             if (!IsColorPickerOpen) r.AdvancePeek(0.016f);
+            r.AdvanceViewTransition(0.016f);
+            // 스텝 패널과 겹치지 않도록 큐브를 남는 공간으로 부드럽게 옮깁니다.
+            r.Obstacle = _w._playbackBanner is { IsVisible: true } stepPanel && stepPanel.Bounds.Width > 0 ? stepPanel.Bounds : null;
+            r.AdvanceLayout(0.016f);
+            if (_w._flipRemaining > 0)
+            {
+                float step = MathF.Min(_w._flipRemaining, 0.13f);
+                r.RotateAboutModelAxis(_w._flipAxis, step);
+                _w._flipRemaining -= step;
+                if (_w._flipRemaining <= 0.0001f) { _w._flipRemaining = 0; _w.SaveCubeState(); }
+            }
             if (!IsColorPickerOpen)
             {
                 if (inp.Left)  r.Rotate(0,  RotSpeed);
@@ -764,6 +909,9 @@ public partial class MainWindow : Window
             if (_w._turn is not null)
             {
                 float speed = _w._scrambling ? 0.13f : _w._cube.Size > 3 && _w._turnFromSolver ? 0.22f : 0.042f;
+                // 스텝 패널의 재생 속도는 해법 재생 회전에만 적용합니다 (수동 회전·섞기는 그대로).
+                if (_w._turnFromSolver && !_w._scrambling && _w._playbackBanner is { } banner)
+                    speed = MathF.Min(1f, speed * (float)banner.Speed);
                 _w._turn.Advance(speed);
 
                 if (_w._turn.IsComplete)
@@ -814,7 +962,8 @@ public partial class MainWindow : Window
             _w._solverPanel?.SetScrambling(_w._scrambling);
             _w._solverPanel?.SetTurning(_w._turn is not null || IsColorPickerOpen);
             _w._solverPanel?.Refresh();
-            _w._playbackBanner?.Refresh(_w._solver, IsColorPickerOpen || _w._scrambling || _w._turn is not null && !_w._turnFromSolver);
+            _w._playbackBanner?.Refresh(_w._solver, IsColorPickerOpen || _w._scrambling || _w._turn is not null && !_w._turnFromSolver,
+                _w._scrambling);
             _w._scramblePanel?.Refresh(IsColorPickerOpen || _w._scrambling || _w._turn is not null || _w._solver.IsRunning,
                 _w._scrambling, _w._scrambleCompleted, _w._scrambleTotal, _w._solver.HistoryCount);
             bool busy = IsColorPickerOpen || _w._scrambling || _w._turn is not null || _w._solver.IsRunning;
@@ -830,7 +979,7 @@ public partial class MainWindow : Window
             double w = Bounds.Width, h = Bounds.Height;
             if (w < 1 || h < 1) return;
 
-            DrawSpaceTunnel(dc, w, h);
+            DrawSpaceTunnel(dc, w, h, _w._renderer.LayoutShift);
             _w._renderer.Render(dc, (int)w, (int)h, _w._cube, _w._turn, _selectedSticker);
             _w._overlay.Draw(dc, (int)w, (int)h, _w._game,
                 _w._renderer.GetFrontFaceName(),
@@ -838,12 +987,13 @@ public partial class MainWindow : Window
         }
 
         // ── 우주 터널 배경 ────────────────────────────────────────────────
-        private static void DrawSpaceTunnel(DrawingContext dc, double w, double h)
+        private static void DrawSpaceTunnel(DrawingContext dc, double w, double h, Vector shift)
         {
             dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(9, 10, 20)), null, new Rect(0, 0, w, h));
 
-            var cx = CubeRenderer.GetCubeCenterX((int)w);
-            var cy = CubeRenderer.GetCubeCenterY((int)h) - 10;
+            // 배경 터널의 중심도 큐브를 따라갑니다.
+            var cx = CubeRenderer.GetCubeCenterX((int)w) + shift.X;
+            var cy = CubeRenderer.GetCubeCenterY((int)h) - 10 + shift.Y;
             var maxR = Math.Sqrt(w * w + h * h);
 
             for (int i = 0; i < 30; i++)

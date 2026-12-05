@@ -59,7 +59,7 @@ public partial class LayerControlTests
         await session.Session.Dispatch(() =>
         {
             string? copied = null;
-            var panel = new CubeSolvePanel(solver, new LocalModelSetup(), () => { }, () => { }, () => { },
+            var panel = new CubeSolvePanel(solver, new LocalModelSetup(), () => { },
                 _ => Task.FromResult(true), text => { copied = text; return Task.FromResult(true); });
             panel.UpdateStateCode(CubeStateCodec.Describe(cube));
             panel.Margin = default;

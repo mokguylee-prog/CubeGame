@@ -47,7 +47,7 @@ public partial class LayerControlTests
         banner.Refresh(solver);
         global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-        var slider = banner.GetVisualDescendants().OfType<Slider>().Single();
+        var slider = banner.GetVisualDescendants().OfType<Slider>().Single(s => global::Avalonia.Automation.AutomationProperties.GetName(s) == "수순 위치");
         Assert.Equal(100, slider.Maximum); Assert.Equal(0, slider.Value);
         Assert.True(slider.IsSnapToTickEnabled); Assert.Empty(requested);
         var thumb = slider.GetVisualDescendants().OfType<Thumb>().Single();
@@ -85,7 +85,10 @@ public partial class LayerControlTests
         Assert.Equal(calls, requested.Count);
         banner.Refresh(solver, externalBusy: true);
         Assert.False(slider.IsEnabled);
-        Assert.All(banner.GetVisualDescendants().OfType<Button>(), button => Assert.False(button.IsEffectivelyEnabled));
+        // 재생 속도는 재생 중에도 바꿀 수 있으므로 속도 슬라이더의 내부 버튼은 제외합니다.
+        var speed = banner.GetVisualDescendants().OfType<Slider>().Single(s => global::Avalonia.Automation.AutomationProperties.GetName(s) == "재생 속도");
+        Assert.All(banner.GetVisualDescendants().OfType<Button>().Where(b => !b.GetVisualAncestors().Contains(speed)),
+            button => Assert.False(button.IsEffectivelyEnabled));
         slider.Value = 10;
         Assert.Equal(calls, requested.Count);
         banner.Refresh(solver);

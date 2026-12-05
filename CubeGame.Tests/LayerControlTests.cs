@@ -65,7 +65,7 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
         var solver = new SolveController(); solver.QueueFromNotation("R2' M F'", cube); solver.StopSolving();
         var reference = new CubeNotationReference();
         string? copied = null;
-        var panel = new CubeSolvePanel(solver, new LocalModelSetup(), () => { }, () => { }, () => { },
+        var panel = new CubeSolvePanel(solver, new LocalModelSetup(), () => { },
             _ => Task.FromResult(true), text => { copied = text; return Task.FromResult(true); });
         var renderer = new CubeRenderer();
         var views = new ViewPresetPanel(preset =>
@@ -122,7 +122,8 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
         string colors = CubeStateCodec.Fingerprint(cube); float zoom = renderer.Zoom;
         var chosen = new List<CubeViewPreset>();
         var reference = new CubeNotationReference();
-        var panel = new ViewPresetPanel(p => { Assert.True(reference.TryApplyViewPreset(p, cube, renderer)); chosen.Add(p); });
+        int flips = 0;
+        var panel = new ViewPresetPanel(p => { Assert.True(reference.TryApplyViewPreset(p, cube, renderer)); chosen.Add(p); }, () => flips++);
         var window = new Window { Width = 1160, Height = 900, Content = panel };
         if (Application.Current!.Styles.Count == 0) Application.Current.Styles.Add(new FluentTheme());
         window.Show();
@@ -130,7 +131,14 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
         {
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            var buttons = panel.GetVisualDescendants().OfType<Button>().ToArray();
+            var all = panel.GetVisualDescendants().OfType<Button>().ToArray();
+            Assert.Equal(4, all.Length);
+            var flip = all.Single(b => b.Tag is null);
+            var flipPoint = ButtonCenter(flip, window);
+            window.MouseDown(flipPoint, MouseButton.Left); window.MouseUp(flipPoint, MouseButton.Left);
+            Assert.Equal(1, flips);
+            Assert.Empty(chosen); // 180° 반전은 보기 기준(표기)을 바꾸지 않습니다.
+            var buttons = all.Where(b => b.Tag is CubeViewPreset).ToArray();
             Assert.Equal(3, buttons.Length);
             foreach (var button in buttons)
             {

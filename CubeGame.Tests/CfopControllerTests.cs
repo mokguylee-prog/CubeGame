@@ -19,8 +19,8 @@ public partial class LayerControlTests
         solver.RecordMove(LayerAxis.X, 1, true);
         var setup = new LocalModelSetup(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         Assert.False(setup.Check() == LocalModelState.Ready);
-        var panel = new CubeSolvePanel(solver, setup, () => solver.RequestSolve("", cube), () => solver.ProcessSolution(cube),
-            solver.StopSolving, _ => Task.FromResult(true), _ => Task.FromResult(true)) { Margin = default };
+        var panel = new CubeSolvePanel(solver, setup, () => solver.RequestSolve("", cube),
+            _ => Task.FromResult(true), _ => Task.FromResult(true)) { Margin = default };
         using var host = new TestHost(panel, 900);
         var radios = panel.GetVisualDescendants().OfType<RadioButton>().ToArray();
         Assert.Equal(4, radios.Length);

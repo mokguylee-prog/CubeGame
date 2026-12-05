@@ -34,6 +34,9 @@ public class SolveController
         public Queue<int> Navigation { get; } = new();
         public int? SeekTarget { get; set; }
         public bool AutoPlay { get; set; }
+        // +1 plays toward the end (순방향), -1 plays back toward position 0 (역방향).
+        public int AutoDirection { get; set; } = 1;
+        public bool AutoPlayHasNext => AutoPlay && (AutoDirection > 0 ? ProjectedPosition < Moves.Length : ProjectedPosition > 0);
         public bool Started { get; set; }
         public bool StopRequested { get; set; }
         public int HighlightedTurn { get; set; } = -1;
@@ -80,8 +83,12 @@ public class SolveController
     public bool ConsumeHistoryOnCommit => _playback is { TurnInFlight: true } playback &&
         (playback.History ? playback.InFlightDirection > 0 : playback.InFlightDirection < 0);
     public bool HasPending => IsRunning && Step == PipelineStep.Executing &&
-        _playback is { } playback && (playback.SeekTarget is not null || playback.Navigation.Count > 0 || playback.AutoPlay && playback.ProjectedPosition < playback.Moves.Length);
+        _playback is { } playback && (playback.SeekTarget is not null || playback.Navigation.Count > 0 || playback.AutoPlayHasNext);
     public bool CanProcess => !IsRunning && _playback is { TurnInFlight: false } playback && playback.Position < playback.Moves.Length;
+    // 스텝 패널의 순방향/역방향 자동 재생 버튼 상태. 기록 역순은 재생 전에도 순방향으로 시작할 수 있습니다.
+    public bool CanPlayForward => CanProcess || !IsRunning && _playback is null && IsHistorySolution && HasHistory;
+    public bool CanPlayBackward => !IsRunning && _playback is { TurnInFlight: false } playback && playback.Position > 0;
+    public bool IsReversePlayback => IsRunning && _playback is { AutoPlay: true, AutoDirection: < 0 };
     public int RemainingLocalTurns => _playback is { } playback ? playback.Moves.Length - playback.Position : 0;
     public bool HasNavigableSolution => _playback is { Moves.Length: > 0 } || IsHistorySolution && SolutionTurnCount > 0;
     public bool CanSeekPlayback => HasNavigableSolution;
@@ -165,6 +172,16 @@ public class SolveController
         playback.Position += direction;
         playback.InFlightDirection = 0;
         playback.Fingerprint = CubeStateCodec.Fingerprint(cube);
+        if (playback.AutoPlay && playback.AutoDirection < 0 && playback.Position == 0 &&
+            playback.Navigation.Count == 0 && playback.SeekTarget is null)
+        {
+            playback.AutoPlay = false;
+            playback.AutoDirection = 1;
+            IsRunning = false;
+            Step = PipelineStep.Ready;
+            ReportStatus($"역방향 재생 완료 · 처음 위치 0/{SolutionTurnCount}회\n순방향으로 다시 재생하거나 다음으로 한 회전씩 이동하세요.");
+            return;
+        }
         if (!playback.AutoPlay && playback.Navigation.Count == 0 && playback.SeekTarget is null)
         {
             IsRunning = false;
@@ -172,14 +189,15 @@ public class SolveController
             Step = PipelineStep.Ready;
             string action = playback.StopRequested ? "중지했습니다" : direction < 0 ? "이전 회전으로 되돌림" : "한 회전 진행 완료";
             ReportStatus($"{action} · {playback.Position}/{SolutionTurnCount}회\n" +
-                "이전·다음으로 이동하거나 처리로 이어서 재생하세요.");
+                "이전·다음으로 이동하거나 순방향/역방향으로 이어서 재생하세요.");
         }
         else if (IsRunning)
         {
             int done = playback.Position;
             string stage = SolutionStages.FirstOrDefault(s => s.EndTurn > done)?.Name
                 ?? SolutionStages.LastOrDefault()?.Name ?? "해법 재생";
-            ReportStatus($"처리 중 · {stage}\n{done}/{SolutionTurnCount}회 회전 완료");
+            string mode = playback.AutoPlay && playback.AutoDirection < 0 ? "역방향 처리 중" : "처리 중";
+            ReportStatus($"{mode} · {stage}\n{done}/{SolutionTurnCount}회 회전 완료");
         }
     }
 
@@ -348,7 +366,7 @@ public class SolveController
                 Step = PipelineStep.Ready;
                 ReportStatus($"✅ 해법 준비 완료 · {moves.Count}회 회전\n" +
                     $"{result.Device.ToUpperInvariant()} · {result.Seconds:F1}초 · {result.Nodes:N0}개 탐색\n" +
-                    "처리 버튼을 누르면 수순을 실행합니다.");
+                    "스텝 패널의 순방향 ▶▶ 버튼을 누르면 수순을 실행합니다.");
             });
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
@@ -374,17 +392,31 @@ public class SolveController
     private static async Task DispatchToUiAsync(Action action)
         => await Dispatcher.UIThread.InvokeAsync(action);
 
-    public bool ProcessSolution(CubeNxN cube)
+    /// <summary>순방향(+1)은 남은 수순을, 역방향(-1)은 지금까지 진행한 수순을 거꾸로 되돌리며 자동 재생합니다.</summary>
+    public bool ProcessSolution(CubeNxN cube, int direction = 1, CubeNotationFrame? referenceFrame = null)
     {
+        if (direction is not (-1 or 1)) throw new ArgumentOutOfRangeException(nameof(direction));
         if (IsRunning) return false;
-        if (_playback is not { TurnInFlight: false } playback || playback.Position == playback.Moves.Length)
+        // 기록 역순은 미리보기 상태에서도 바로 재생을 시작할 수 있습니다.
+        if (_playback is null && IsHistorySolution && HasHistory && NavigationPlayback(cube, referenceFrame) is null) return false;
+        if (_playback is not { TurnInFlight: false } playback)
         {
             ReportStatus("먼저 풀기 버튼으로 현재 큐브의 해법을 계산하세요.");
             return false;
         }
+        if (direction > 0 && playback.Position == playback.Moves.Length)
+        {
+            ReportStatus("이미 수순의 마지막 위치입니다. 역방향이나 처음으로를 사용하세요.");
+            return false;
+        }
+        if (direction < 0 && playback.Position == 0)
+        {
+            ReportStatus("이미 수순의 처음 위치입니다. 순방향으로 재생하세요.");
+            return false;
+        }
         try
         {
-            if (!MatchesPlaybackState(cube, playback) || playback.RequiresSolved &&
+            if (!MatchesPlaybackState(cube, playback) || direction > 0 && playback.RequiresSolved &&
                 !CubeVerifier.VerifySolution(cube, playback.Moves.Skip(playback.Position)))
                 throw new InvalidOperationException("큐브가 변경되었습니다. 풀기로 현재 상태의 해법을 다시 계산하세요.");
         }
@@ -396,6 +428,7 @@ public class SolveController
             return false;
         }
         playback.AutoPlay = true;
+        playback.AutoDirection = direction;
         playback.Started = true;
         playback.StopRequested = false;
         playback.Navigation.Clear();
@@ -403,7 +436,8 @@ public class SolveController
         _executionLabel = playback.Label;
         IsRunning = true;
         Step = PipelineStep.Executing;
-        ReportStatus($"해법 처리 중 · 남은 {playback.Moves.Length - playback.Position}회 회전");
+        ReportStatus(direction > 0 ? $"해법 순방향 처리 중 · 남은 {playback.Moves.Length - playback.Position}회 회전"
+            : $"해법 역방향 처리 중 · 처음까지 {playback.Position}회 회전");
         return true;
     }
 
@@ -504,7 +538,7 @@ public class SolveController
             else
             {
                 Step = PipelineStep.Ready;
-                ReportStatus($"수순 위치 이동 완료 · {target}/{SolutionTurnCount}회\n처리를 누르면 이 위치에서 이어서 재생합니다.");
+                ReportStatus($"수순 위치 이동 완료 · {target}/{SolutionTurnCount}회\n순방향/역방향을 누르면 이 위치에서 이어서 재생합니다.");
             }
             return true;
         }
@@ -528,7 +562,9 @@ public class SolveController
         if (IsRunning && Step == PipelineStep.Executing && _playback is { TurnInFlight: false, SeekTarget: null } playback)
         {
             int direction = playback.Navigation.TryDequeue(out int queued) ? queued
-                : playback.AutoPlay && playback.Position < playback.Moves.Length ? 1 : 0;
+                : !playback.AutoPlay ? 0
+                : playback.AutoDirection > 0 ? (playback.Position < playback.Moves.Length ? 1 : 0)
+                : playback.Position > 0 ? -1 : 0;
             if (direction != 0)
             {
                 int index = direction > 0 ? playback.Position : playback.Position - 1;
@@ -546,7 +582,7 @@ public class SolveController
     public void NotifyComplete(CubeNxN cube)
     {
         bool requiresSolved = _playback?.RequiresSolved == true;
-        if (_playback is { } playback) { playback.AutoPlay = false; playback.Navigation.Clear(); playback.SeekTarget = null; }
+        if (_playback is { } playback) { playback.AutoPlay = false; playback.AutoDirection = 1; playback.Navigation.Clear(); playback.SeekTarget = null; }
         IsRunning = false;
         bool solved = CubeVerifier.IsSolved(cube);
         Step = solved || !requiresSolved ? PipelineStep.Done : PipelineStep.Failed;
@@ -559,11 +595,11 @@ public class SolveController
         ++_requestVersion;
         _cts?.Cancel();
         if (_playback is { } playback)
-        { playback.AutoPlay = false; playback.StopRequested = true; playback.Navigation.Clear(); playback.SeekTarget = null; }
+        { playback.AutoPlay = false; playback.AutoDirection = 1; playback.StopRequested = true; playback.Navigation.Clear(); playback.SeekTarget = null; }
         Step = _playback is null ? PipelineStep.None : PipelineStep.Ready;
         IsRunning = false;
         ReportStatus(_playback is not null
-            ? $"중지했습니다. 전체 해법은 위에 남아 있습니다.\n처리를 누르면 남은 {RemainingLocalTurns}회를 이어서 실행합니다."
+            ? $"중지했습니다. 전체 해법은 위에 남아 있습니다.\n순방향을 누르면 남은 {RemainingLocalTurns}회를 이어서 실행합니다."
             : string.IsNullOrEmpty(SolutionNotation)
             ? "풀이를 중지했습니다. 아직 계산된 해법이 없습니다."
             : "풀이를 중지했습니다. 계산된 전체 해법은 위에 남아 있습니다.");

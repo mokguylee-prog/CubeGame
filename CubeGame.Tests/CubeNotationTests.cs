@@ -32,7 +32,15 @@ public class CubeNotationTests
                     Assert.All(colors["U"], c => Assert.Equal('W', c));
                     Assert.Equal("Front", renderer.GetFrontFaceName());
                 }
-                else Assert.Same(CubeNotationFrame.Identity, renderer.NotationFrame);
+                else
+                {
+                    // 시점 초기화도 현재 센터색 기준으로 흰색 U·주황 F·녹색 R을 맞춥니다(전체 회전 후에도).
+                    var colors = CubeStateCodec.CaptureFaces(reference.ActiveFrame.Reorient(cube));
+                    Assert.All(colors["U"], c => Assert.Equal('W', c));
+                    Assert.All(colors["F"], c => Assert.Equal('O', c));
+                    Assert.All(colors["R"], c => Assert.Equal('G', c));
+                    Assert.Equal("Front", renderer.GetFrontFaceName());
+                }
                 Assert.Equal(original, CubeStateCodec.Fingerprint(cube));
                 Assert.Equal(zoom, renderer.Zoom);
             }

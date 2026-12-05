@@ -26,9 +26,12 @@ public class ViewResetTests
             renderer.TogglePeek(renderer.HiddenFaceTargets().First().Value);
             Assert.True(renderer.TrySetViewPreset(CubeViewPreset.GreenFront, cube));
             Assert.Null(renderer.PeekFace);
+            // Green stays directly ahead, tilted about 15° so the top (white) and right (red) faces show slightly.
             var direct = renderer.MainStickerCenters(1600, 1100, cube);
-            Assert.All(direct, p => Assert.Equal(ColorFace(green), p.Hit.Face));
-            Assert.Equal(size * size, direct.Count);
+            var frontStickers = direct.Where(p => p.Hit.Face == ColorFace(green)).ToArray();
+            Assert.Equal(size * size, frontStickers.Length);
+            Assert.Equal(new[] { ColorFace(green), ColorFace(red), ColorFace(white) }.Order(),
+                direct.Select(p => p.Hit.Face).Distinct().Order());
             Assert.Equal(zoom, renderer.Zoom);
             Assert.Equal(before, CubeStateCodec.Fingerprint(cube));
 
@@ -43,7 +46,15 @@ public class ViewResetTests
             Assert.Equal(before, CubeStateCodec.Fingerprint(cube));
 
             Assert.True(renderer.TrySetViewPreset(CubeViewPreset.Reference, cube));
-            Assert.Equal(new CubeRenderer().CaptureView().Xz, renderer.CaptureView().Xz);
+            // 전체 회전으로 센터가 옮겨져도 시점 초기화는 흰색 센터를 위, 주황을 왼쪽 앞, 녹색을 오른쪽에 둡니다.
+            var orange = CubeColorScheme.Choices.Single(c => c.Code == 'O').Color;
+            var reset = renderer.MainStickerCenters(1600, 1100, cube);
+            Assert.Equal(new[] { ColorFace(orange), ColorFace(green), ColorFace(white) }.Order(),
+                reset.Select(p => p.Hit.Face).Distinct().Order());
+            var whitePixels = reset.Where(p => p.Hit.Face == ColorFace(white)).ToArray();
+            Assert.True(whitePixels.Average(p => p.Center.Y) < reset.Where(p => p.Hit.Face != ColorFace(white)).Average(p => p.Center.Y));
+            Assert.True(reset.Where(p => p.Hit.Face == ColorFace(orange)).Average(p => p.Center.X)
+                < reset.Where(p => p.Hit.Face == ColorFace(green)).Average(p => p.Center.X));
             Assert.Equal(zoom, renderer.Zoom);
             Assert.Equal(before, CubeStateCodec.Fingerprint(cube));
         }

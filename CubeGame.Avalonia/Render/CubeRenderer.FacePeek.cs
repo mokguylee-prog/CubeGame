@@ -172,7 +172,7 @@ public partial class CubeRenderer
                 Math.Max(80, viewport.Width - left - right), Math.Max(120, viewport.Height - 116));
         }
         var bounds = scene.Bounds;
-        if (bounds.Width <= 0 || bounds.Height <= 0 || area.Contains(bounds)) return;
+        if (bounds.Width <= 0 || bounds.Height <= 0 || area.Contains(bounds)) { ApplyObstacleLayout(scene, w, h); return; }
         double scale = Math.Min(1, Math.Min(area.Width / bounds.Width, area.Height / bounds.Height));
         Point Fit(Point p) => area.Center + (p - bounds.Center) * scale;
         void FitFaces(List<FaceData> faces)
@@ -186,39 +186,71 @@ public partial class CubeRenderer
         FitFaces(scene.Body); FitFaces(scene.Peek);
         for (int i = 0; i < scene.Outline.Count; i++) scene.Outline[i] = Fit(scene.Outline[i]);
         scene.HingeStart = Fit(scene.HingeStart); scene.HingeEnd = Fit(scene.HingeEnd);
+        ApplyObstacleLayout(scene, w, h);
     }
 
     public IReadOnlyDictionary<FaceDir, Rect> FaceButtonBounds(int w, int h, CubeNxN cube)
         => FaceButtonBounds(w, h, BuildInspectionScene(w, h, cube));
+
+    // 펼치기 직전(접힌 상태)의 버튼 위치. 펼친 뒤 접기 버튼을 누른 자리 근처에 그대로 두는 데 씁니다.
+    private readonly Dictionary<FaceDir, Rect> _closedButtonAnchors = new();
+    // 좌우 버튼의 세로 위치(큐브 높이 비율). 가운데보다 조금 아래에 두어 펼친 면과 덜 겹치게 합니다.
+    public const double SideButtonHeightRatio = 0.72;
 
     private IReadOnlyDictionary<FaceDir, Rect> FaceButtonBounds(int w, int h, InspectionScene scene)
     {
         if (w < 900 || h < 700) return new Dictionary<FaceDir, Rect>();
         var viewport = InspectionViewport(w, h);
         var assembly = scene.Bounds;
-        const double width = 96, height = 32, gap = 18;
+        const double width = 96, height = 32, gap = 18, clearance = 8;
         Rect At(double x, double y) => new(Math.Clamp(x, viewport.Left, viewport.Right - width),
             Math.Clamp(y, viewport.Top, viewport.Bottom - height), width, height);
         var result = new Dictionary<FaceDir, Rect>();
         var targets = HiddenFaceTargets();
+        double sideY = assembly.Top + assembly.Height * SideButtonHeightRatio - height / 2;
         foreach (var (side, face) in targets)
         {
-            if (PeekFace == face && side is PeekSide.Left or PeekSide.Right)
+            if (PeekFace == face) continue;
+            result[face] = side switch
             {
-                bool below = targets.ContainsKey(PeekSide.Above);
-                var flap = BoundsOf(scene.Outline);
-                result[face] = At(flap.Center.X - width / 2,
-                    below ? assembly.Bottom + gap : assembly.Top - height - gap);
-            }
-            else result[face] = side switch
-            {
-                PeekSide.Left => At(assembly.Left - width - gap, assembly.Center.Y - height / 2),
-                PeekSide.Right => At(assembly.Right + gap, assembly.Center.Y - height / 2),
+                PeekSide.Left => At(assembly.Left - width - gap, sideY),
+                PeekSide.Right => At(assembly.Right + gap, sideY),
                 PeekSide.Above => At(assembly.Center.X - width / 2, assembly.Top - height - gap),
                 _ => At(assembly.Center.X - width / 2, assembly.Bottom + gap),
             };
         }
+        if (PeekFace is null)
+        {
+            _closedButtonAnchors.Clear();
+            foreach (var (face, rect) in result) _closedButtonAnchors[face] = rect;
+        }
+        else if (targets.Where(t => t.Value == PeekFace).Select(t => (PeekSide?)t.Key).FirstOrDefault() is { } peekSide)
+            result[PeekFace.Value] = CloseButtonBounds(PeekFace.Value, peekSide);
         return result;
+
+        // 접기 버튼은 펼치기를 누른 자리에 둡니다. 펼친 면·큐브·다른 버튼과 겹칠 때만 같은 열에서
+        // 펼친 면 바로 아래 또는 위 중 더 가까운 쪽으로 옮깁니다.
+        Rect CloseButtonBounds(FaceDir face, PeekSide side)
+        {
+            var flap = BoundsOf(scene.Outline);
+            var body = BoundsOf(scene.Body);
+            bool Free(Rect r) => !r.Intersects(flap.Inflate(clearance)) && !r.Intersects(body.Inflate(clearance)) &&
+                !result.Values.Any(other => r.Intersects(other.Inflate(4)));
+            if (_closedButtonAnchors.TryGetValue(face, out var anchor))
+            {
+                var stay = At(anchor.X, anchor.Y);
+                if (Free(stay)) return stay;
+                var below = At(anchor.X, Math.Max(flap.Bottom, body.Bottom) + clearance);
+                var above = At(anchor.X, Math.Min(flap.Top, body.Top) - height - clearance);
+                var options = new[] { below, above }.Where(Free).OrderBy(r => Math.Abs(r.Y - anchor.Y)).ToArray();
+                if (options.Length > 0) return options[0];
+            }
+            // 기준 위치가 없거나 둘 다 막혔으면 예전처럼 펼친 면의 위/아래에 둡니다.
+            bool belowFlap = side is PeekSide.Below || side is PeekSide.Left or PeekSide.Right && targets.ContainsKey(PeekSide.Above);
+            return side is PeekSide.Left or PeekSide.Right
+                ? At(flap.Center.X - width / 2, belowFlap ? assembly.Bottom + gap : assembly.Top - height - gap)
+                : At(assembly.Center.X - width / 2, belowFlap ? assembly.Bottom + gap : assembly.Top - height - gap);
+        }
     }
 
     internal Rect InspectionBodyBounds(int w, int h, CubeNxN cube) => BoundsOf(BuildInspectionScene(w, h, cube).Body);

@@ -36,7 +36,7 @@
 - 스티커 하나를 눌러 편집한다. 센터는 고정이다. 면 전체 재색칠이나 사용자별 특정 칸 보정은 없다.
 - 3×3은 직접 지정한 칸을 누적 제약으로 기억하고 합법적인 전체 조각 배치를 계산한다. 4×4·5×5는 같은 종류 조각의 합법적인 3순환으로 편집한다.
 - 솔버 모드는 `로컬 모델로 풀기`, `LBL 방식으로 풀기`, `CFOP 방식으로 풀기`, `기록 역순으로 풀기`. CFOP는 실제 계산 모드이며 F2L 쌍 맞추기와2-look OLL/PLL을 사용한다.
-- 로컬 모델/LBL/CFOP의 **풀기**는 계산만 한다. 원래 크기의 C# 큐브에서 검증한 뒤 **처리**로 재생한다. 중지·이전·다음·완료 후에도 전체 수순을 유지한다.
+- 로컬 모델/LBL/CFOP의 **풀기**는 계산만 한다. 원래 크기의 C# 큐브에서 검증한 뒤 스텝 패널의 **순방향**(기존 처리)으로 재생하고 **역방향**으로 되감는다. 중지·이전·다음·완료 후에도 전체 수순을 유지한다.
 - 횟수는 90° 단위다. `R2`는 두 회전이며 두 회전 동안 같은 기호를 **노란 배경·검은 글자**로 강조한다.
 - Select/점수/Match/Standard Cube/Current Cube/dummy/녹색 기준 체크박스/큐브 위 U·L·F 레이블은 제거된 기능이다. 전역 Space/R/1/2 단축키도 없다.
 - `CubeGame.WinForms`와 `AI/AiSolverService.cs`는 이전 구현 보관용이다. 현재 실행 경로에 넣지 않는다. 외부 대화형 AI/API 키는 필요 없다.
@@ -77,6 +77,7 @@ CubeGame.Avalonia/
   AI/{LocalCubeSolver,LocalModelSetup,LayerByLayerSolver,LblCubeSolver,ReductionSolver}.cs
   AI/{CfopSolver,CfopCubeSolver,TeachingCubeSolver}.cs
   AI/{SolveController,CubeSolvePanel,SolutionPanelOverlay,SolutionNotationLayout}.cs
+  Game/{CubeStateStore,UiSettingsStore}.cs
   UI/{Overlay,CubeSizePanel,ScramblePanel,ViewPresetPanel,LayerControlPanel}.cs
   UI/{FacePeekPanel,StickerColorPicker,PlaybackBanner,SolvingGuide,SolvingGuideWindow}.cs
   Assets/{icon.png,icon.icns,Guide/*.png}
@@ -223,11 +224,17 @@ move의 양의 축 벡터를 변환한 결과가 sign·새축이면 layer*=sign,
 
 | preset | 기준 | 카메라 |
 |---|---|---|
-| Reference | Identity,흰 U·주황 F·녹색 R | 기본 기울기 |
-| GreenFront | 현재 녹색 프레임 | 프레임 좌표 그대로,기울기 없음 |
+| Reference | 현재 센터의 흰 U·주황 F·녹색 R 프레임(`ReferenceFront`). 센터가 표준이면 Identity 인스턴스,판별 불가(혼합 센터)면 Identity | 프레임 좌표에 기본 기울기(Identity면 ResetViewAngle과 동일) |
+| GreenFront | 현재 녹색 프레임 | 프레임 좌표에 RotateX(−25°)→RotateY(+20°). 원근(가장자리 약18°)을 보정해 화면에서 약15° 기울어 보이며 윗면·오른쪽 면이 살짝 보인다 |
 | GreenRed | 현재 녹색 프레임 | 프레임 좌표에 기본 기울기 |
 
+ActiveFrame=Enabled?GreenFrame:ReferenceFrame. Reference는 실패하지 않는다. ReferenceFrame이 Identity가 아니면 `ReferenceNotationFrame:int[9]`로 저장·복원하고(없으면 Identity),상태 코드·라벨·수순 표시·입력 변환은 ActiveFrame을 그대로 따른다. RestoreSelectedView는 Reference일 때도 센터에서 다시 잡는다.
+
 명시적 버튼 선택 때 센터를 다시 검출한다. 실패하면 기존 시점·프레임 모두 유지한다. 성공하면 숨은 면/색상창 닫기,자동 회전 끄기,선택 버튼 파란색,저장,큐브 focus. 기존 입력이 유효하면 이전 표시→모델→새 표시로 변환한다. 배치·줌·제약·해법 큐·커서·기록은 유지한다. 재생 중에도 바꿀 수 있으며 실제 큐는 모델 좌표다.
+
+보기 버튼은 카메라를 즉시 바꾸지 않는다. 적용 전 basis를 기억하고 목적지를 설정·저장한 뒤 `AnimateViewFrom(prev)`로 R=Σto_i⊗from_i의 축·각(가장 짧은 회전,≈π는 (R+I)/2로 축)을 0.45초 smoothstep으로 Rodrigues 회전한다. CaptureView는 애니메이션 중에도 목적지를 돌려주고,Rotate·반전·RestoreView·ResetViewAngle·SetViewPreset은 남은 애니메이션을 목적지에서 끝낸다.
+
+**180° 반전**(보기 패널 첫 줄 셋째 칸)은 preset이 아니다. 큐브를 위아래로 뒤집어(흰색↔노랑) 보여 준다. `UpsideDownFlipAxis`=화면 Y 성분이 가장 큰 축(위아래)을 제외하고 화면 Z(깊이) 성분이 가장 큰 큐브 축(정면). `RotateAboutModelAxis(axis,δ)`는 view basis에서 그 축을 제외한 두 열 a=(k+1)%3,b=(k+2)%3을 va'=va·cos+vb·sin,vb'=vb·cos−va·sin으로 바꿔 모델 축 둘레 회전처럼 보이게 한다. 정면 면·기울기는 유지되고 위/아래·좌/우 면이 바뀐다. 틱당 최대0.13rad 애니메이션,누를 때마다 +π 누적(진행 중에는 같은 축),끝나면 저장한다. 기준·preset·선택표시·배치·해법은 바꾸지 않으며 preset 선택·JSON 불러오기는 진행 중 반전을 취소한다. 숨은 면/색상창을 닫고 자동 회전을 끈다.
 
 선택 뒤 센터 이동으로 프레임을 자동 갱신하지 않는다. preset을 드래그 카메라와 별도 저장한다. 초기화·크기 전환은 RestoreSelectedView로 preset과 기준을 함께 적용한다. 혼합4×4 센터면 저장한 프레임을 유지한다. 시작 시 저장 카메라는 그대로 복원하고 자동 회전은 꺼둔다.
 
@@ -277,6 +284,8 @@ R/L,U/D,F/B 쌍마다 view normal Z가 더 큰 면을 고른다(동률이면 두
 
 기본 주황 기준에서 오른쪽이 보이면 왼쪽=L·오른쪽=B,왼쪽이 보이면 왼쪽=B·오른쪽=R. 실제 PeekFace와 화면 ExpandedSide는 분리한다. B도 양쪽에서 열린다. 오래된 버튼이 더는 숨은 면이 아니면 무시한다. 이름만 수순 프레임으로 변환한다.
 
+버튼 위치: 좌우 버튼 y=assembly.Top+0.72·Height−16(가운데보다 아래). 접힌 상태의 버튼 Rect를 기억해 두고,펼친 면의 접기 버튼은 그 자리에 둔다. 펼친 면·몸체(+8)·다른 버튼과 겹치면 같은 x에서 max(flap,body).Bottom+8 또는 min(...).Top−32−8 중 원래 y에 더 가까운 빈 자리,둘 다 막히면 예전 위/아래 배치.
+
 ### 6.2 힌지 수학
 
 숨은 면 법선 n과 직교하는 인접 면 중 view Z≤.02인 후보(없으면 전체)를 고른다. view(n+a)를 슬롯 바깥으로 가장 크게 하는 인접 면 a: Left=−X,Right=+X,Above=+Y,Below=−Y. 동률은 FaceDir 순서.
@@ -309,7 +318,7 @@ body+flap+외곽 bounds가 영역 밖이면 scale=min(1,areaW/boundsW,areaH/boun
 
 ### 7.1 메인 레이아웃
 
-1160×900,최소1080×880,CenterScreen. 제목 `3D Cube Game Simulator`,크기 전환 뒤 `3D Cube Game Simulator · N×N`. 단위는 논리px. root Grid에서 CubeView 위에 native controls를 overlay한다. z순서: CubeView→입력/줌/입력버튼→풀이→배너→섞기→크기→층→도움말→보기→숨은면→색상창.
+1160×900,최소1080×880,CenterScreen. 제목 `3D Cube Game Simulator`,크기 전환 뒤 `3D Cube Game Simulator · N×N`. 단위는 논리px. root Grid에서 CubeView 위에 native controls를 overlay한다. z순서: CubeView→입력/줌/입력버튼→풀이→스텝 패널→섞기→크기→층→도움말→보기→숨은면→색상창.
 
 | 요소 | 위치·크기 | 내용 |
 |---|---|---|
@@ -317,12 +326,12 @@ body+flap+외곽 bounds가 영역 밖이면 scale=min(1,areaW/boundsW,areaH/boun
 | **해법 도움말** | **(20,46),254×32** | 해법 도움말 (H),13px,BG35,48,73 |
 | 크기 | (20,96),254×30 | 3×3 / 4×4 / 5×5,열 *,6,*,6,* |
 | 섞기 | (10,134),278×198 | 고정/랜덤,회전으로 섞기/Quick 섞기 |
-| 보기 변경 | (10,340),278×98 | 제목,첫 줄 시점 초기화/녹색 정면,다음 줄 녹색 왼쪽 · 빨강 오른쪽 |
+| 보기 변경 | (10,340),278×98 | 제목,첫 줄 시점 초기화/녹색 정면/180° 반전,다음 줄 녹색 왼쪽 · 빨강 오른쪽 |
 | 자동 회전 | (20,446),254×34 | 자동 회전: 꺼짐/켜짐 |
 | 큐브 초기화 | (20,488),254×34 | 배치·기록·조건 초기화 |
 | 층 회전 | (10,532),278×146 | 제목+역방향 안내+3행×N버튼 |
 | 직접입력 | (10,h−166),278×140 | 입력+붙여넣기/실행/지우기+상태 |
-| 재생 배너 | 중앙 상단,Margin(300,64,300,0),MinWidth396 | 단계·순번·남음·슬라이더·처음/이전/다음/마지막 |
+| 스텝 패널 | 기본 (310,10),Width380,Left/Top+Margin. 손잡이로 이동,큐브 화면 안 clamp,위치 저장 | 손잡이·단계·순번·남음·슬라이더·처음/이전/다음/마지막·역방향/중지/순방향·재생 속도 |
 | 풀이 | 우측Width288,Margin(0,12,12,12),세로stretch | 모드·동작·상태코드·수순 |
 | 현재 정면 | (cx−45,h−64),12px | 현재 정면: F/R/B/L/U/D,펼침 중 숨김 |
 | 줌 | 중앙,bottom34,좌우여백300,12px | 휠 확대/축소 · 100% / 숨은 면 편집 중 · 접으면 원래 크기로 복귀 |
@@ -330,7 +339,7 @@ body+flap+외곽 bounds가 영역 밖이면 scale=min(1,areaW/boundsW,areaH/boun
 
 왼쪽은 도움말→크기→섞기→보기→자동·초기화→층 순서다. 도움말은 **좌상단**이다.
 
-패널은 Dark ThemeVariantScope. 보기/층 BG ARGB235,13,20,33,border60,90,135 1,radius8. 보기 grid rows18,4,28,4,28/cols*,8,*. 선택 보기/크기 BG30,100,180+White border2; 비선택 크기40,45,60. 그리기 HUD는 radius6,BG42,45,58(켜짐55,115,190),border105,110,126(켜짐White),13 Bold.
+패널은 Dark ThemeVariantScope. 보기/층 BG ARGB235,13,20,33,border60,90,135 1,radius8. 보기 grid rows18,4,28,4,28/cols*,6,*,6,*. 180° 반전 BG70,52,105,border140,115,190,접근성 이름 `180° 반전 보기`,Tag 없음. 선택 보기/크기 BG30,100,180+White border2; 비선택 크기40,45,60. 그리기 HUD는 radius6,BG42,45,58(켜짐55,115,190),border105,110,126(켜짐White),13 Bold.
 
 층 제목=`층 회전 · 주황 정면 기준` / `층 회전 · 녹색 정면 기준`. **색 이름 단어만 Bold+해당 팔레트 색**,나머지White12. 우측 `우클릭: 역방향`10. 행Y/X/Z,Y는 층 내림차순,X/Z 오름차순. cw=layer>0으로 ToNotation. 3×3행 U/E/D,L/M/R,F/S/B. 높이28,좌우margin2,행간5. 표시 move를 프레임 역변환해 돌린다.
 
@@ -340,9 +349,9 @@ Border BG ARGB245,10,15,29,border65,103,163 1,radius10,padding12. grid Auto/Auto
 
 1. 풀이 방식15 SemiBold,라디오4개13px/min28,그룹 CubeSolveMode. LocalModel/LBL/CFOP/History 순서,기본 LocalModel. CFOP는 모델 준비 여부와 관계없이 사용 가능하다.
 2. 필요시 모델 설치 상자(13절). Checking/Ready/다른 모드에서는 숨김.
-3. 풀기/처리/중지34px,열*,8,*,8,*. BG28,75,165 /25,105,65 /135,35,35. History는 역수순 재생 시작/중지,열*,8,80.
+3. **풀기** 한 버튼 34px,전체 폭,BG28,75,165. History에서는 라벨 `역수순 재생 시작`. 처리·중지는 스텝 패널로 옮겼다.
 4. 모델·단계11px RGB150,215,220,minheight30.
-5. Divider,큐브 현재 상태 코드+복사62×26,코드높이132,font14(5×5는12),lineheight18,NoWrap,면·색 범례10.
+5. Divider,큐브 현재 상태 코드+복사62×26,코드높이132,font14(5×5는12),lineheight18,NoWrap,면·색 범례10. 그 아래 열*,8,*의 **JSON 저장**(BG30,80,95) / **JSON 불러오기**(BG70,60,110) 28px·12px. 불러오기는 idle일 때만 활성(14.3).
 6. 해법 수순 · n회(History:역수순 · n회),복사,전체 수순·보기 기준 설명,늘어나는 코드창min70,상태12px/lineheight17/height34~68.
 
 CodeBox는 read-only selectable TextBox,Menlo/Courier New,BG6,11,21,border65,90,130,padding7,5,세로Auto scroll. 해법 Wrap. 현재 토큰 SelectionBrush=Yellow/SelectionForeground=Black,비활성 focus에서도 강조. text는 변한 때만 넣고 turn index가 변할 때 TokenSpan 선택을 갱신한다.
@@ -353,17 +362,25 @@ LBL은 **4·5·6·7단계를 포함한 각 단계 수순을 빈 줄로 분리**�
 
 상태 복사는 코드만,해법 복사는 현재 표시 기준 **전체 수순**을 클립보드와 직접 입력란에 넣는다. 자동 실행하지 않는다. 성공 `복사됨`1.5초. 실패는 성공 표시하지 않는다.
 
-### 7.3 입력·색상창·배너
+### 7.3 입력·색상창·스텝 패널
 
 직접입력 패널 BG ARGB215,6,12,22,border ARGB180,60,190,80 1.5,radius10. 제목 솔루션 직접 입력,우측 싱마스터 표기. TextBox left18/bottom92,262×44,Courier New12,Wrap/AcceptsReturn/MaxLines2,BG ARGB160,8,14,28,글자170,225,255,cyan caret. 버튼 left18/bottom60,262×26,열*,4,*,4,*: 붙여넣기 BG25,65,115 /▶ 실행20,110,55 /지우기65,35,35. 지우기는 입력과 입력 상태만 비운다.
 
 색상창Width238,높이3×3=306/그 외230,BG14,23,40,border110,150,195 1.5,radius8,padding10. 조각 색상 변경 제목,×,3행2열36px색버튼/간격6,현재색Yellow border2. W/Y/G/B/R/O 순. 3×3은 직접 지정 개수·이 칸 지정 여부·이 칸 입력 해제·입력 조건 전체 해제. anchor+12를 중앙 영역과 창 안으로 clamp. 바깥/Esc로 닫기. 센터는 고정 안내만 표시.
 
-배너 BG ARGB235,10,18,36,border70,170,255 1.5,radius10,padding18,8,18,10. 단계13,순번26 Bold. `p / total회 · 남은 n회`; in-flight 포함. 준비·완료 후에도 표시. pause테두리200,150,60.
+스텝 패널(`UI/PlaybackBanner`) BG ARGB235,10,18,36,border70,170,255 1.5,radius10,padding12,0,12,10,Width380,내용은 Dark ThemeVariantScope. 맨 위 손잡이 Border 높이22,BG28,52,88,위쪽 radius9,SizeAll 커서,`⠿  스텝 · 끌어서 이동`11px,접근성 이름 `스텝 패널 이동 손잡이`. 손잡이 PointerPressed(좌)에서 capture,이동량만큼 Margin.Left/Top을 옮긴다. MoveTo는 x를[300,W−300−폭]으로(공간 부족 시[0,W−폭]),y를[0,H−max(실제높이,250)]으로 clamp한다. 부모 SizeChanged·자기 SizeChanged에서도 다시 clamp한다. 드래그 종료 때 위치를 `ui-settings.json`에 저장하고 시작 시 복원한다.
 
-진행 막대 대신 폭360/minheight28의 Slider를 쓴다. Minimum0,Maximum=max(1,total),SmallChange1,LargeChange10,TickFrequency1,IsSnapToTickEnabled=true. 접근성 이름은 `수순 위치`,foreground70,170,255/background30,45,70. Value는 pending SeekTarget이 있으면 그 값,없으면 PlaybackPosition. 프로그램 Refresh에서 Maximum/Value를 넣을 때 동기화 플래그로 ValueChanged의 seek 호출을 막는다. 사용자 변경은 정수로 반올림해 absolute seek한다. 왼쪽 PointerPressed의 Tunnel handler도 현재 값을 seek해 손잡이를 잡는 즉시 자동 재생을 멈추며,기본 Thumb 드래그 이벤트는 그대로 전달한다.
+큐브 회피: CubeView tick마다 `renderer.Obstacle`=보이는 스텝 패널 Bounds. FitInspectionScene 뒤 `AvoidObstacle(scene.Bounds,LayoutArea=(306,8,w−612,h−82),obstacle)`: footprint=bounds 좌우114·상하50(숨은 면 버튼 자리) 확장이 장애물+18과 겹칠 때만,장애물 위/아래/왼쪽/오른쪽 영역에서 scale=min(1,(영역−버튼자리)/bounds)이 가장 큰 곳(차이0.02 이내면 이동거리 최소)으로 이동량·배율을 정한다. 현재값은 1−e^(−14·dt)로 목표에 다가가며 몸체·펼친 면·외곽선·힌지·버튼·선택에 같은 변환을 쓴다. 배경 터널 중심도 같은 이동량을 따른다.
 
-아래 navigation grid는 폭360,열 `*,6,*,6,*,6,*`,marginTop4. `처음으로 / ◀ 이전 / 다음 ▶ / 마지막으로` 네 버튼,font12,minheight30,padding5,3. 처음/마지막은 seek(0)/seek(total),이전/다음은 기존90° step이다. 외부 busy(색상창·섞기·수동 회전)에는 모두 잠근다. 처음·이전은 RequestedPosition>0,다음·마지막은 RequestedPosition<total일 때 활성화한다. 슬라이더는 유효한 준비/재생/기록 수순이 있을 때 활성화하고,해법이 없으면 배너를 숨긴다.
+단계12,순번22 Bold. `p / total회 · 남은 n회`(수순 없으면 `수순 없음`); in-flight 포함. 준비·완료 후·해법 계산 중·섞기 중에 표시하고 그 외에는 숨긴다. pause테두리200,150,60,역방향 재생 테두리230,150,50.
+
+진행 막대 대신 minheight28의 Slider를 쓴다. Minimum0,Maximum=max(1,total),SmallChange1,LargeChange10,TickFrequency1,IsSnapToTickEnabled=true. 접근성 이름은 `수순 위치`,foreground70,170,255/background30,45,70. Value는 pending SeekTarget이 있으면 그 값,없으면 PlaybackPosition. 프로그램 Refresh에서 Maximum/Value를 넣을 때 동기화 플래그로 ValueChanged의 seek 호출을 막는다. 사용자 변경은 정수로 반올림해 absolute seek한다. 왼쪽 PointerPressed의 Tunnel handler도 현재 값을 seek해 손잡이를 잡는 즉시 자동 재생을 멈추며,기본 Thumb 드래그 이벤트는 그대로 전달한다.
+
+아래 navigation grid는 패널 폭,열 `*,6,*,6,*,6,*`,marginTop2. `처음으로 / ◀ 이전 / 다음 ▶ / 마지막으로` 네 버튼,font12,minheight30,padding5,3. 처음/마지막은 seek(0)/seek(total),이전/다음은 기존90° step이다. 외부 busy(색상창·섞기·수동 회전)에는 모두 잠근다. 처음·이전은 RequestedPosition>0,다음·마지막은 RequestedPosition<total일 때 활성화한다. 슬라이더는 유효한 준비/재생/기록 수순이 있을 때 활성화한다.
+
+그 아래 열 `*,6,*,6,*`,marginTop6: **◀◀ 역방향**(BG120,75,20) / **■ 중지**(135,35,35) / **순방향 ▶▶**(25,105,65). 순방향=`ProcessSolution(cube,+1)`(CanPlayForward),역방향=`ProcessSolution(cube,−1)`(CanPlayBackward),외부 busy면 잠근다. 중지는 `solver.IsRunning||섞기 중`이면 활성,섞기 중이면 섞기 queue를 비우고 그 외 StopSolving.
+
+마지막 줄 `재생 속도` + Slider(접근성 이름 `재생 속도`,index0~7,snap) + 값 라벨. 단계 0.25,0.5,0.75,1,1.5,2,3,4×. 솔버 회전(fromSolver,섞기 아님)의 progress 증가량에 곱하고 1로 clamp한다. 수동 회전·섞기 속도는 바꾸지 않는다. 재생 중에도 바꿀 수 있고(busy 잠금 없음) 값은 `ui-settings.json`에 저장한다.
 
 ### 7.4 입력 규칙
 
@@ -531,13 +548,15 @@ RequestedPosition=SeekTarget ?? (ProjectedPosition+sum(Navigation))
 Remaining=total−Position
 ```
 
-처리: IsRunning=false/in-flight없음/Position<total일 때만. 현재 fingerprint 일치 검사,RequiresSolved이면 남은 수순을 현재 Clone에 적용해 다시 검증. 성공하면 AutoPlay=true,Started=true,예약 비우고 Executing. 실패하면 큐 폐기·Failed.
+순방향/역방향 `ProcessSolution(cube,direction=±1,referenceFrame)`: IsRunning=false/in-flight없음일 때만. 순방향은 Position<total,역방향은 Position>0이어야 한다. playback이 없고 History 미리보기에 기록이 있으면 step과 같은 방법으로 History playback을 먼저 만든다. 현재 fingerprint 일치 검사,순방향이고 RequiresSolved이면 남은 수순을 현재 Clone에 적용해 다시 검증. 성공하면 AutoPlay=true,AutoDirection=direction,Started=true,예약 비우고 Executing. 실패하면 큐 폐기·Failed.
+
+CanPlayForward=CanProcess||(!IsRunning&&playback없음&&History 미리보기&&기록>0). CanPlayBackward=!IsRunning&&in-flight없음&&Position>0. IsReversePlayback=IsRunning&&AutoPlay&&AutoDirection<0.
 
 Step(direction): −1/+1만 허용. RequestedPosition+direction이[0,total]인지 검사하고 AutoPlay=false,Started=true,Executing. pending SeekTarget이 있으면 목적지를±1 조정하고,없으면 Navigation.Enqueue(direction). 이미 in-flight면 그것이 끝난 뒤 실행한다. 자동 재생 중 이전을 눌러도 진행 중 quarter를 먼저 마무리한 다음 되돌리고 멈춘다.
 
-Dequeue는 in-flight없을 때 예약 우선,그 외 AutoPlay&&Position<total이면+1. +1은 Moves[Position],−1은 inverse(Moves[Position−1]). HighlightedTurn=index,InFlightDirection=direction으로 설정한다. commit 때 Position+=direction,in-flight0,Fingerprint 갱신. 예약/AutoPlay가 없으면 Ready 또는 끝이면 Done. 전체 문자열과 TokenSpan을 재작성하지 않는다.
+Dequeue는 in-flight없을 때 예약 우선,그 외 AutoPlay면 AutoDirection>0이고 Position<total이면+1,AutoDirection<0이고 Position>0이면−1. HasPending도 같은 방향 조건을 쓴다. +1은 Moves[Position],−1은 inverse(Moves[Position−1]). HighlightedTurn=index,InFlightDirection=direction으로 설정한다. commit 때 Position+=direction,in-flight0,Fingerprint 갱신. 역방향 AutoPlay가 예약 없이 Position0에 닿으면 AutoPlay=false,AutoDirection=1,IsRunning=false,Ready와 `역방향 재생 완료` 상태(완성 검증 없음). 예약/AutoPlay가 없으면 Ready 또는 끝이면 Done. 중지·NotifyComplete는 AutoDirection을 1로 되돌린다. 전체 문자열과 TokenSpan을 재작성하지 않는다.
 
-중지는 requestVersion++/CTS cancel,AutoPlay=false,예약 및 SeekTarget 비우기,StopRequested=true. in-flight는 완료 후 갱신한다. 이후 처리는 남은 위치부터,완료 후에도 이전으로 돌아갈 수 있다. History로 생성한 step도 같은 탐색 상태를 사용한다.
+중지는 requestVersion++/CTS cancel,AutoPlay=false,예약 및 SeekTarget 비우기,StopRequested=true. in-flight는 완료 후 갱신한다. 이후 순방향은 남은 위치부터,역방향은 현재 위치부터 0까지,완료 후에도 이전/역방향으로 돌아갈 수 있다. History로 생성한 step도 같은 탐색 상태를 사용한다.
 
 | 실제 commit | 기록 처리 |
 |---|---|
@@ -810,6 +829,7 @@ CubeSaveData {
  Version:int=3, ReferenceVersion:int=1, Size:int,
  View:ViewState|null,
  GreenNotationFrame:int[9]|null,
+ ReferenceNotationFrame:int[9]|null,
  ViewPreset:0|1|2|null,
  Cubies: [{GX:int,GY:int,GZ:int,FaceColors:uint[6]}] (정확히 N³),
  ConfirmedStickers:[{X:int,Y:int,Z:int,Face:0..5,Color:uint}]
@@ -824,6 +844,8 @@ FaceColors 순서 R,L,U,D,F,B. uint=(A<<24)|(R<<16)|(G<<8)|B. 투명면은 A0인
 
 저장 대상은 **실제 배치·카메라·줌·preset·수순 프레임·confirmed**다. 기록/해법/커서/설치진행/autoRotate/섞기 설정은 저장하지 않는다. commit마다,색 입력/조건해제,보기 변경,줌 debounce,드래그 종료,크기 전환 전후,창 Closing 때 저장한다. Closing은 도움말 닫기·설치취소·솔버취소도 수행한다.
 
+`ui-settings.json`(같은 디렉터리,`Game/UiSettingsStore`) = `{StepPanelX:double|null, StepPanelY:double|null, PlaybackSpeed:double=1}`. 읽기 실패·비유한 값은 기본값,쓰기 실패는 무시한다. 큐브 상태와 별개다.
+
 ### 14.2 로드와 migration
 
 먼저 confirmed를 비운다. 파일 없음/잘못된 size·조각수·좌표/JSON 오류면 Load=false. 유효하면 Cube.Restore→RestoreView→프레임 복원→confirmed 복원 순서. 주석 제약만 잘못된 파일은 제약만 버리고 큐브는 유지한다. 프레임이 잘못되면 Identity로 되돌린다. Version 필드는 현재 load에서 별도 분기하지 않는다.
@@ -833,6 +855,17 @@ View=null이면 기본각도/Zoom1. ProjectionVersion!=1이면 예전 뒤집힌 
 ReferenceVersion이 없는0이고 센터가 R G/L B/U Y/D W/F R/B O인 구형 배치면 모든 X층 true를 두 번 돌린다. confirmed도 같은 회전을 적용한다. 기본각도로 돌아가되 Zoom은 유지한다. 저장 시 ReferenceVersion1이므로 다음 로드에 반복하지 않는다.
 
 크기 선택 시3보다 크면 uniform center groups를 U W/F O/R G 배치로 **proper 전체 회전 BFS** 정렬한다. 각 면 센터색이 혼합이면 손대지 않는다. 목표와 같으면 회전하지 않는다. 색6배열을 X/Y/Z true로 돌리는 BFS로 목표를 찾고 그 경로를 모든 층에 적용한다. 이후 선택 preset/기준을 다시 맞춘다. 크기를 바꾸면 해당 크기 저장 상태는 읽지만 세션 기록은 새로 시작한다.
+
+### 14.3 JSON 내보내기·불러오기
+
+`CubeStateStore.Serialize`는 위 CubeSaveData에 `SavedAt:"yyyy-MM-dd HH:mm:ss"`와 `StateCode:{U,D,L,R,B,F → "행|행|…"}`(CaptureFaces를 N글자씩 `|`로 나눈 고정 실제 면 코드)를 더해 쓴다. 빈 스티커로 코드화에 실패하면 StateCode=null. 자동 저장 파일도 같은 형식이며 기존 Load는 추가 필드를 무시한다.
+
+**JSON 저장**은 누른 순간 Serialize한 뒤 SaveFilePicker(`cube-NxN-yyyyMMdd-HHmmss.json`,json 필터,덮어쓰기 확인)로 쓴다(스트림 SetLength0). **JSON 불러오기**는 OpenFilePicker(json+전체) 후 `MainWindow.ImportStateJson(json,name)`:
+
+1. 회전·섞기·풀이·색상창 중이면 거부.
+2. `ReadSize`: JSON 오류/빈 파일/Size∉{3,4,5}면 ArgumentException.
+3. 새 CubeNxN(Size)·임시 renderer(현재 카메라 복사)·임시 confirmed·임시 기준에 `Import`. Cubies가 있으면 정확히 N³개여야 하고 그대로 복원,없으면 StateCode를 `DecodeFaces`(칸 수·팔레트·색별 N²·홀수 중심 6색 검사)로 만든다. 둘 다 없으면 오류. Fingerprint로 빈/잘못된 색을 거부하고,둘 다 있으면 StateCode 배치가 Cubies와 같아야 한다. 이 단계까지 실패하면 실제 큐브·카메라·기록은 그대로다. 불러온 파일은 ReferenceVersion≥1로 간주해 구형 방향 보정을 하지 않는다. View가 있으면 카메라를 복원한다.
+4. 성공: 펼친 면 닫기·반전 취소. 크기가 다르면 현재 크기 상태를 저장하고 SetCubeSize(기록·해법 초기화)·제목 변경,같으면 solver.Reset(기록 포함). 큐브 교체,카메라 적용,기준 Restore(파일에 View가 없으면 RestoreSelectedView),confirmed Restore,섞기 카운터0,자동 회전 off,기준 동기화,자동 저장,상태 메시지.
 
 큐브 초기화는 진행중 turn/queue 폐기,solver/history/confirmed 비우기,ResetForPlay,Zoom1,선택 preset+기준 복원,autoRotate off,저장이다. 시점 초기화 버튼은 이 동작을 호출하지 않는다.
 
@@ -1001,6 +1034,7 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 | FaceInputTests | literal6면 decode그대로,LBL/neural 무기록 풀이,불가능edgeflip 원본유지·솔버거부 |
 | SolverTests | 독립 원본 검증,stale/cancel/실패 큐금지,기록 누적/stop/resume/step,복사·입력·강조 |
 | SolutionStageDisplayTests | LBL4~7·CFOP4단계 빈 줄 구분,half-token 유지,회전 없는 단계 생략,3/4/5 실제 해법 복사·재파싱·완성 검증,녹색기준 변환 후 노란 강조·역방향 이동 |
+| StepPanelTests | 역방향 자동 재생이 0회 원래 배치로 복귀·순방향 재개,역방향 중지 시 위치·기록 일치,History 미리보기를 순방향으로 시작,3/4/5 JSON 왕복(배치·카메라·preset),StateCode-only 허용·잘못된 파일/불일치 거부 원자성,창에서 다른 크기 JSON 불러오기·저장,180° 반전이 정면 유지·흰색↔노랑 교체·두 번이면 원래 basis,180° 버튼·속도 슬라이더 존재·처리/중지 제거,속도 단계와 패널 clamp |
 | PlaybackSeekTests / PlaybackSliderTests | 3/4/5 모든 방향 jump와 prefix 배치 일치,기록·confirmed 왕복,재개,진행중 회전 뒤 최신 목적지,중지로 취소,오류 원자성,실제 Thumb 드래그·처음/마지막/이전/다음·Refresh 피드백 방지 |
 | LblSolverTests | 무작위3×3 360상태,4/5각20상태,각단계 경계·패리티·최종완성 |
 | CfopSolverTests / CfopControllerTests | 무작위3×3 120상태,4/5각20상태,4단계 경계·패리티·원본보존·취소·불가능flip거부,모델 없는 실제 라디오 선택/계산과4모드 배타성 |
@@ -1032,7 +1066,9 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 - 숨은 면: 시점별3버튼,기본 B가 우측뒤 힌지에 붙음,다른면도 공유모서리,열림/확대 중 gap없음,펼친 칸 클릭이 정확한 실제칸을 편집.
 - 색 입력: 가운데 잠금,3×3 pin을 순서 바꿔 입력해도 합법적 완성,불가능 입력은 그대로 유지,4/5는 center보존.
 - 섞기: 고정20×2→기록40,Quick도 동일,중지하면실제완료분만,History는40quarter 역재생.
-- LBL/CFOP/local: 풀기는 회전없음,처리 후 노란토큰·단계·회전수 일치,중지/이전/다음/half2회 강조,끝난뒤이전도 가능.
+- LBL/CFOP/local: 풀기는 회전없음,순방향 후 노란토큰·단계·회전수 일치,중지/이전/다음/half2회 강조,끝난뒤이전·역방향으로0까지 되감기 가능,재생 속도0.25~4×.
+- 스텝 패널: 손잡이 드래그로 큐브 화면 안 이동·재실행 시 위치 복원. 보기: 녹색 정면이 살짝 기울어 윗면·오른쪽 면이 보임,180° 반전은 정면 유지·노랑 위, 두 번이면 원래 각도.
+- JSON: 저장→다른 크기에서 불러오기로 크기 전환·배치 일치,StateCode만 있는 파일 허용,잘못된 파일은 상태 유지.
 - 드래그 상하반전·방향키·휠40~250%·텍스트focus에서전역키미처리·재실행별크기저장.
 
 위 검수는 향후 희망 기능 목록이 아니라 현재 동작의 완료 조건이다. 계산과 UI를 바꿀 때 이 문서를 함께 갱신한다.
@@ -1081,7 +1117,7 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 
 아래층 → 가운데층 → 윗층 순서로 맞춥니다. 외울 공식은 일곱 개 정도입니다.
 
-앱에서는 **LBL 방식으로 풀기 → 풀기 → 처리**로 이 순서의 해법을 계산하고 재생할 수 있습니다. 모델이나 Python 설치는 필요 없습니다. 배너는 현재 단계와 회전 순번을 보여 주며, **중지** 후 **처리**로 이어서 실행합니다. 흰색 아래·초록색 앞의 기준 방향을 맞추는 전체 층 회전도 수순에 포함됩니다. 회전 수는 90° 기준으로 표시하므로 `R2`는 2회입니다.
+앱에서는 **LBL 방식으로 풀기 → 풀기 → 스텝 패널 순방향**으로 이 순서의 해법을 계산하고 재생할 수 있습니다. 모델이나 Python 설치는 필요 없습니다. 스텝 패널은 현재 단계와 회전 순번을 보여 주며, **중지** 후 **순방향**으로 이어서 실행합니다. 흰색 아래·초록색 앞의 기준 방향을 맞추는 전체 층 회전도 수순에 포함됩니다. 회전 수는 90° 기준으로 표시하므로 `R2`는 2회입니다.
 
 ### 1단계 · 흰색 십자
 
@@ -1172,7 +1208,7 @@ Sune은 많아야 세 번이면 노란 면이 완성됩니다. 반대 방향 물
 
 LBL과 순서는 같지만 단계를 합쳐 회전 수를 줄입니다. 처음에는 OLL과 PLL을 각각 두 번에 나눠 푸는 **2-look** 방식으로 배웁니다(공식 약 16개). 이후 OLL 57개, PLL 21개를 모두 외우는 **풀 CFOP**로 넘어갑니다.
 
-앱에서는 오른쪽 **CFOP 방식으로 풀기 → 풀기 → 처리**로 실행합니다. 모델이나 Python 설치 없이 **Cross → F2L → OLL → PLL** 네 단계로 계산합니다. F2L은 코너·모서리를 한 쌍씩 맞추며 완성한 쌍을 보존하고, OLL·PLL은 아래의 **2-look** 공식을 사용합니다. 4×4·5×5는 센터·모서리 축소 후 CFOP로 마무리합니다. 단계마다 빈 줄로 구분된 수순을 복사해 직접 입력으로 실행할 수 있습니다. **중지·이전·다음**도 지원하며, 풀 CFOP 전체 공식을 쓰는 최단 수순 솔버는 아닙니다.
+앱에서는 오른쪽 **CFOP 방식으로 풀기 → 풀기**, 스텝 패널의 **순방향**으로 실행합니다. 모델이나 Python 설치 없이 **Cross → F2L → OLL → PLL** 네 단계로 계산합니다. F2L은 코너·모서리를 한 쌍씩 맞추며 완성한 쌍을 보존하고, OLL·PLL은 아래의 **2-look** 공식을 사용합니다. 4×4·5×5는 센터·모서리 축소 후 CFOP로 마무리합니다. 단계마다 빈 줄로 구분된 수순을 복사해 직접 입력으로 실행할 수 있습니다. **중지·이전·다음**도 지원하며, 풀 CFOP 전체 공식을 쓰는 최단 수순 솔버는 아닙니다.
 
 ### 1단계 · Cross (십자)
 
@@ -1278,7 +1314,7 @@ python3 docs/make_cube_svgs.py   # CubeGame 폴더에서 실행, 표준 라이�
 
 **기록 역순으로 풀기**를 선택하면 실행하지 않고 역수순을 먼저 표시합니다. 기록 40회는 단축하지 않은 역수순 40회로 표시합니다. **역수순 재생 시작**을 눌러 실행하세요. 역수순은 기록을 시작하기 전 상태로 되돌립니다.
 
-**로컬 모델·LBL·CFOP**는 세 버튼을 사용합니다. **풀기**는 현재 6면 스티커 상태로 해법을 계산해 표시하며 큐브를 돌리지 않습니다. **처리**는 검증된 수순을 실행합니다. **중지**는 계산이나 실행을 멈추며, 진행 중인 한 회전은 마무리합니다. 전체 해법은 계속 남고, **처리**를 다시 누르면 남은 수순을 이어서 실행합니다. 준비 후 큐브를 직접 돌리거나 다시 섞었거나 풀이 방식을 바꿨다면 **풀기**로 해법을 새로 계산하세요. **중지**로 섞기를 멈출 수도 있습니다.
+**로컬 모델·LBL·CFOP**는 오른쪽 **풀기**와 큐브 화면의 **스텝 패널**을 사용합니다. **풀기**는 현재 6면 스티커 상태로 해법을 계산해 표시하며 큐브를 돌리지 않습니다. 스텝 패널의 **순방향 ▶▶**은 검증된 수순을 실행하고, **◀◀ 역방향**은 진행한 수순을 처음(0회)까지 거꾸로 되돌립니다. **■ 중지**는 계산이나 실행을 멈추며, 진행 중인 한 회전은 마무리합니다. 전체 해법은 계속 남고, **순방향**을 다시 누르면 남은 수순을 이어서 실행합니다. **재생 속도**(0.25×~4×)로 재생 회전 속도를 조절하며, 위쪽 손잡이를 끌어 패널을 옮길 수 있습니다. 준비 후 큐브를 직접 돌리거나 다시 섞었거나 풀이 방식을 바꿨다면 **풀기**로 해법을 새로 계산하세요. **중지**로 섞기를 멈출 수도 있습니다.
 
 LBL은 **흰 십자 → 흰 코너 → 2층 모서리 → 노란 십자 → 노란 면 → 노란 코너 자리 → 노란 모서리 자리** 순서입니다. 처음에 흰색 아래·초록색 앞이 되도록 전체 층의 방향을 맞추는 회전도 수순에 포함합니다. 배너에 현재 단계, 실행 순번, 남은 회전 수를 표시합니다. 표시 횟수는 90° 기준이므로 `R2`는 2회입니다. 무작위 3×3 상태 360개에서는 97~217회가 나왔으며 최단 해법은 아닙니다.
 
@@ -1286,9 +1322,9 @@ CFOP는 **Cross → F2L → OLL → PLL** 네 단계입니다. F2L은 코너와 
 
 **해법 수순 → 복사**는 전체 수순을 클립보드에 저장하면서 **솔루션 직접 입력**란에도 채웁니다. 입력란의 **붙여넣기** 버튼은 클립보드 텍스트로 입력 내용을 바꿉니다. 입력란에서 `⌘V`(Mac) 또는 `Ctrl+V`도 사용할 수 있습니다. **▶ 실행**을 눌러야 회전하며, **지우기**는 입력란만 비웁니다.
 
-전체 수순에서 현재 처리하는 기호는 **노란 배경·검은 글자**로 강조 표시합니다. 상단 **이전 / 다음**은 90° 한 회전씩 이동합니다. **이전**은 직전 회전을 역방향으로 되돌립니다. 자동 재생 중 누르면 진행 중인 회전이 끝난 뒤 한 단계 이동하고 멈춥니다. `R2` 같은 180° 기호는 두 회전 동안 같은 기호를 표시합니다. 완료 뒤에도 이전으로 돌아갈 수 있으며, **처리**는 현재 위치부터 이어서 재생합니다. 전체 표시 수순과 복사 내용은 유지합니다.
+전체 수순에서 현재 처리하는 기호는 **노란 배경·검은 글자**로 강조 표시합니다. 상단 **이전 / 다음**은 90° 한 회전씩 이동합니다. **이전**은 직전 회전을 역방향으로 되돌립니다. 자동 재생 중 누르면 진행 중인 회전이 끝난 뒤 한 단계 이동하고 멈춥니다. `R2` 같은 180° 기호는 두 회전 동안 같은 기호를 표시합니다. 완료 뒤에도 이전으로 돌아갈 수 있으며, **순방향/역방향**은 현재 위치부터 이어서 재생합니다. 전체 표시 수순과 복사 내용은 유지합니다.
 
-상단 **수순 위치 슬라이더**의 손잡이를 끌면 원하는 회전 위치로 바로 이동합니다. **처음으로**는 수순을 적용하기 전인 **0회**, **마지막으로**는 전체 수순 적용 후의 배치입니다. 큐브 초기화와는 다른 동작이며, 시점·배율·전체 해법은 유지됩니다. 재생 도중에는 진행 중인 한 회전을 마무리한 뒤 마지막으로 지정한 위치로 이동하고 멈춥니다. **처리**로 그 위치부터 이어서 실행하세요. 이동할 때 직접 지정한 색상 조건과 회전 기록도 함께 맞춥니다. `R2`는 슬라이더에서도 두 회전입니다.
+상단 **수순 위치 슬라이더**의 손잡이를 끌면 원하는 회전 위치로 바로 이동합니다. **처음으로**는 수순을 적용하기 전인 **0회**, **마지막으로**는 전체 수순 적용 후의 배치입니다. 큐브 초기화와는 다른 동작이며, 시점·배율·전체 해법은 유지됩니다. 재생 도중에는 진행 중인 한 회전을 마무리한 뒤 마지막으로 지정한 위치로 이동하고 멈춥니다. **순방향/역방향**으로 그 위치부터 이어서 실행하세요. 이동할 때 직접 지정한 색상 조건과 회전 기록도 함께 맞춥니다. `R2`는 슬라이더에서도 두 회전입니다.
 
 **큐브 현재 상태 코드**와 **해법 수순**은 각각 복사할 수 있습니다. 현재 상태 코드는 회전이 끝날 때 갱신됩니다. 수순 입력창에서는 면 고정 기준의 `U D R L F B`, 안쪽 한 층(`2R`, `2U` 등), 프라임(`'`), 180°(`2`) 표기를 지원합니다. `2R`은 오른쪽에서 두 번째 한 층을 90° 돌리고, `R2`는 바깥 오른쪽 면을 180° 돌립니다. `2R2`는 두 번째 한 층을 180° 돌립니다. 홀수 크기의 가운데 층은 `M E S`로 표시합니다. 4×4에는 한 개의 가운데 층이 없으므로 이 기호를 사용하지 않습니다. 소문자 두 층 표기는 입력창에서 지원하지 않습니다.
 ~~~~
@@ -1308,7 +1344,7 @@ CFOP는 **Cross → F2L → OLL → PLL** 네 단계입니다. F2L은 코너와 
 | 4×4 | 96개 | 면마다 2×2 | 2개 |
 | 5×5 | 150개 | 면마다 3×3 | 3개 |
 
-**풀기**로 전체 수순을 계산한 뒤 **처리**로 실행합니다. 처리 중 현재 단계와 완료 회전 수를 표시합니다. **중지** 후 **처리**로 남은 부분을 이어갈 수 있습니다. 축소 수순은 최단 경로를 보장하지 않아 수백 회가 될 수 있습니다.
+**풀기**로 전체 수순을 계산한 뒤 스텝 패널의 **순방향**으로 실행합니다. 재생 중 현재 단계와 완료 회전 수를 표시합니다. **중지** 후 **순방향**으로 남은 부분을 이어갈 수 있습니다. 축소 수순은 최단 경로를 보장하지 않아 수백 회가 될 수 있습니다.
 ~~~~
 
 #### ReductionCenters
@@ -1348,5 +1384,5 @@ CFOP는 **Cross → F2L → OLL → PLL** 네 단계입니다. F2L은 코너와 
 
 맞춰진 센터 영역을 하나의 센터로, 모서리 묶음을 하나의 모서리로 취급해 가상 3×3 상태를 만듭니다. **로컬 모델로 풀기**는 AlphaCube 신경망으로 마무리합니다. **LBL 방식으로 풀기**는 모델 없이 7단계, **CFOP 방식으로 풀기**는 Cross·F2L·OLL·PLL 4단계 공식을 적용합니다. LBL·CFOP의 가상 가운데 층 회전은 원래 큐브의 모든 안쪽 층으로 확장합니다.
 
-변환한 수순을 실제 4×4·5×5 큐브에 적용합니다. **전체 축소·마무리 수순을 원래 크기의 C# 큐브에서 다시 검증한 뒤** 처리 버튼을 활성화합니다. 완료 표시는 원래 크기의 여섯 면이 모두 단색일 때만 나옵니다.
+변환한 수순을 실제 4×4·5×5 큐브에 적용합니다. **전체 축소·마무리 수순을 원래 크기의 C# 큐브에서 다시 검증한 뒤** 순방향 버튼을 활성화합니다. 완료 표시는 원래 크기의 여섯 면이 모두 단색일 때만 나옵니다.
 ~~~~

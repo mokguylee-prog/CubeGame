@@ -15,6 +15,17 @@ public sealed class CubeNotationFrame
 
     public static CubeNotationFrame? GreenFront(CubeNxN cube) => CubeColorScheme.TryGetGreenFrame(cube, out var frame)
         ? new(Point(frame.Right), Point(frame.Up), Point(-frame.Front)) : null;
+    /// <summary>
+    /// 현재 센터색 기준의 흰색 U·주황 F·녹색 R 프레임. 센터가 표준 위치면 <see cref="Identity"/> 자체를 돌려주고,
+    /// 센터가 섞여 판별할 수 없으면 null입니다.
+    /// </summary>
+    public static CubeNotationFrame? ReferenceFront(CubeNxN cube)
+    {
+        if (!CubeColorScheme.TryGetReferenceFrame(cube, out var frame)) return null;
+        var result = new CubeNotationFrame(Point(frame.Right), Point(frame.Up), Point(-frame.Front));
+        return result.Capture().SequenceEqual(Identity.Capture()) ? Identity : result;
+    }
+    public bool IsIdentity => ReferenceEquals(this, Identity) || Capture().SequenceEqual(Identity.Capture());
     private static GridPoint Point(Vector3 v) => new((int)v.X, (int)v.Y, (int)v.Z);
     private static int Dot(GridPoint a, GridPoint b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
     private GridPoint ToFrame(GridPoint p) => new(Dot(p, _right), Dot(p, _up), Dot(p, _back));
@@ -54,7 +65,7 @@ public sealed class CubeNotationFrame
 
     private string Translate(string text, int size, Func<RubikNotation.Move, RubikNotation.Move> map)
     {
-        if (string.IsNullOrWhiteSpace(text) || ReferenceEquals(this, Identity)) return text;
+        if (string.IsNullOrWhiteSpace(text) || IsIdentity) return text;
         if (!RubikNotation.TryParse(text, out _, out string error, size)) throw new ArgumentException(error);
         return Regex.Replace(text, @"\S+", token =>
         {
@@ -88,6 +99,7 @@ public sealed class CubeNotationFrame
         if (axes.Length != 9 || axes.Any(x => x is < -1 or > 1)) throw new ArgumentException("회전 표기 기준이 올바르지 않습니다.");
         var right = new GridPoint(axes[0], axes[1], axes[2]); var up = new GridPoint(axes[3], axes[4], axes[5]);
         var back = new GridPoint(axes[6], axes[7], axes[8]);
+        if (right == Identity._right && up == Identity._up && back == Identity._back) return Identity;
         var cross = new GridPoint(right.Y * up.Z - right.Z * up.Y, right.Z * up.X - right.X * up.Z, right.X * up.Y - right.Y * up.X);
         if (Dot(right, right) != 1 || Dot(up, up) != 1 || Dot(back, back) != 1 || Dot(right, up) != 0 || cross != back)
             throw new ArgumentException("회전 표기 기준이 올바르지 않습니다.");

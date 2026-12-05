@@ -42,6 +42,10 @@ Icon
 
 # Run artifacts
 .run/
+.ai-venv/
+.ai-models/
+__pycache__/
+*.pyc
 
 # Environment
 .env

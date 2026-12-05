@@ -1,0 +1,395 @@
+using System;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+
+namespace CubeGame.Avalonia.AI;
+
+/// <summary>Native controls keep mode selection, selectable codes, and status in separate rows.</summary>
+public sealed class CubeSolvePanel : ThemeVariantScope
+{
+    private readonly SolveController _solver;
+    private readonly LocalModelSetup _setup;
+    private readonly Border _setupBox;
+    private readonly TextBlock _setupText;
+    private readonly ProgressBar _setupProgress;
+    private readonly Button _setupButton;
+    private readonly RadioButton _localMode;
+    private readonly RadioButton _lblMode;
+    private readonly RadioButton _historyMode;
+    private readonly Button _solve;
+    private readonly Button _process;
+    private readonly Button _stop;
+    private readonly Grid _buttons;
+    private readonly Button _copyState;
+    private readonly Button _copySolution;
+    private readonly TextBox _stateCode;
+    private readonly TextBox _solutionCode;
+    private readonly TextBlock _model;
+    private readonly TextBlock _status;
+    private readonly TextBlock _solutionTitle;
+    private readonly TextBlock _solutionNote;
+    private bool _scrambling;
+    private string? _solveTip;
+    private bool _turning;
+    private bool? _historyButtonLayout;
+    private DateTime _stateCopiedUntil;
+    private DateTime _solutionCopiedUntil;
+
+    public CubeSolvePanel(SolveController solver, LocalModelSetup setup, Action solve, Action process, Action stop,
+        Func<string, Task<bool>> copy, Func<string, Task<bool>> copySolution)
+    {
+        _solver = solver;
+        _setup = setup;
+        Width = 288;
+        Margin = new Thickness(0, 12, 12, 12);
+        HorizontalAlignment = HorizontalAlignment.Right;
+        VerticalAlignment = VerticalAlignment.Stretch;
+        RequestedThemeVariant = ThemeVariant.Dark;
+
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
+        Child = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(245, 10, 15, 29)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(65, 103, 163)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(12),
+            Child = layout,
+        };
+
+        var controls = new StackPanel { Spacing = 6 };
+        controls.Children.Add(Label("풀이 방식", 15, true));
+        _localMode = ModeOption("로컬 모델로 풀기", solver.Method == SolveMethod.LocalModel);
+        _lblMode = ModeOption("LBL 방식으로 풀기", solver.UseLblMode);
+        _historyMode = ModeOption("기록 역순으로 풀기", solver.UseHistoryMode);
+        _localMode.IsCheckedChanged += (_, _) =>
+        {
+            if (_localMode.IsChecked == true) _solver.SetMethod(SolveMethod.LocalModel);
+            Refresh();
+        };
+        _lblMode.IsCheckedChanged += (_, _) =>
+        {
+            if (_lblMode.IsChecked == true) _solver.SetMethod(SolveMethod.Lbl);
+            Refresh();
+        };
+        ToolTip.SetTip(_lblMode, "모델 설치 없이 LBL 7단계로 풉니다. 4×4·5×5는 축소 후 LBL로 마무리합니다.");
+        _historyMode.IsCheckedChanged += (_, _) =>
+        {
+            if (_historyMode.IsChecked == true)
+            {
+                _solver.UseHistoryMode = true;
+                _solver.PreviewHistory();
+            }
+            Refresh();
+        };
+        _historyMode.Click += (_, _) => { _solver.PreviewHistory(); Refresh(); };
+        var modes = new StackPanel();
+        modes.Children.Add(_localMode);
+        modes.Children.Add(_lblMode);
+        modes.Children.Add(_historyMode);
+        controls.Children.Add(modes);
+
+        // 모델은 저장소에 없으므로(.ai-models는 git 제외) 없으면 여기서 받습니다.
+        _setupText = Label("", 12);
+        _setupText.LineHeight = 17;
+        _setupProgress = new ProgressBar
+        {
+            Minimum = 0, Maximum = 1, Height = 6, MinHeight = 6,
+            Foreground = new SolidColorBrush(Color.FromRgb(70, 170, 255)),
+            Background = new SolidColorBrush(Color.FromRgb(30, 45, 70)),
+        };
+        _setupButton = ActionButton("모델 다운로드", Color.FromRgb(160, 95, 20));
+        _setupButton.Click += (_, _) =>
+        {
+            if (_setup.State is LocalModelState.Installing or LocalModelState.Downloading) _setup.Cancel();
+            else _ = _setup.InstallAsync();
+            Refresh();
+        };
+        var setupStack = new StackPanel { Spacing = 7 };
+        setupStack.Children.Add(_setupText);
+        setupStack.Children.Add(_setupProgress);
+        setupStack.Children.Add(_setupButton);
+        _setupBox = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(42, 30, 12)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(170, 115, 40)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(9, 8),
+            Child = setupStack,
+        };
+        controls.Children.Add(_setupBox);
+
+        _buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
+        _solve = ActionButton("풀기", Color.FromRgb(28, 75, 165));
+        _process = ActionButton("처리", Color.FromRgb(25, 105, 65));
+        _stop = ActionButton("중지", Color.FromRgb(135, 35, 35));
+        _solve.Click += (_, _) => { solve(); Refresh(); };
+        _process.Click += (_, _) => { process(); Refresh(); };
+        _stop.Click += (_, _) => { stop(); Refresh(); };
+        ToolTip.SetTip(_solve, "로컬 모델로 해법을 계산하여 표시합니다.");
+        ToolTip.SetTip(_process, "계산된 수순을 실행합니다. 중지 후에는 남은 수순을 이어서 실행합니다.");
+        ToolTip.SetTip(_stop, "계산이나 수순 실행을 중지합니다. 해법은 계속 표시됩니다.");
+        _buttons.Children.Add(_solve);
+        Grid.SetColumn(_process, 2);
+        _buttons.Children.Add(_process);
+        Grid.SetColumn(_stop, 4);
+        _buttons.Children.Add(_stop);
+        controls.Children.Add(_buttons);
+        _model = Label("", 11);
+        _model.Foreground = new SolidColorBrush(Color.FromRgb(150, 215, 220));
+        _model.MinHeight = 30;
+        controls.Children.Add(_model);
+        layout.Children.Add(controls);
+
+        _stateCode = CodeBox("", 14);
+        _stateCode.Height = 132;
+        _stateCode.LineHeight = 18;
+        _stateCode.TextWrapping = TextWrapping.NoWrap;
+        ToolTip.SetTip(_stateCode,
+            "각 면을 정면에서 보며 왼쪽 위부터 읽은 9개 색입니다. |는 행 구분입니다.\n" +
+            "W 흰색, Y 노랑, O 주황, R 빨강, B 파랑, G 초록.\n" +
+            "화면을 돌려 보는 것과 관계없이 고정된 U/D/L/R/B/F 면을 사용합니다.");
+        _copyState = CopyButton();
+        _copyState.Click += async (_, _) =>
+        {
+            if (await copy(_stateCode.Text ?? "")) _stateCopiedUntil = DateTime.UtcNow.AddSeconds(1.5);
+            Refresh();
+        };
+        var state = new StackPanel { Spacing = 5, Margin = new Thickness(0, 12, 0, 12) };
+        state.Children.Add(Divider());
+        state.Children.Add(Heading("큐브 현재 상태 코드", _copyState));
+        state.Children.Add(_stateCode);
+        var legend = Label("U 위 · D 아래 · L 왼쪽 · R 오른쪽 · B 뒤 · F 앞\n" +
+            "W 흰색 · Y 노랑 · O 주황 · R 빨강 · B 파랑 · G 초록", 10);
+        legend.LineHeight = 15;
+        legend.Foreground = new SolidColorBrush(Color.FromRgb(175, 190, 215));
+        state.Children.Add(legend);
+        Grid.SetRow(state, 1);
+        layout.Children.Add(state);
+
+        _copySolution = CopyButton();
+        _copySolution.Click += async (_, _) =>
+        {
+            if (await copySolution(_solver.SolutionNotation)) _solutionCopiedUntil = DateTime.UtcNow.AddSeconds(1.5);
+            Refresh();
+        };
+        var solution = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
+        _solutionTitle = Label("해법 수순", 13, true);
+        solution.Children.Add(Heading(_solutionTitle, _copySolution));
+        _solutionNote = Label("풀이 시작 시점의 전체 수순", 11);
+        _solutionNote.Margin = new Thickness(0, 4, 0, 6);
+        _solutionNote.Foreground = new SolidColorBrush(Color.FromRgb(175, 190, 215));
+        Grid.SetRow(_solutionNote, 1);
+        solution.Children.Add(_solutionNote);
+        _solutionCode = CodeBox("풀이를 시작하면 해법 수순이 표시됩니다.", 14);
+        _solutionCode.MinHeight = 70;
+        ToolTip.SetTip(_solutionCode, "중지하거나 재생을 완료해도 전체 해법을 유지합니다. 복사하거나 직접 선택할 수 있습니다.");
+        Grid.SetRow(_solutionCode, 2);
+        solution.Children.Add(_solutionCode);
+        _status = Label("", 12);
+        _status.LineHeight = 17;
+        _status.MinHeight = 34;
+        _status.MaxHeight = 68;
+        _status.TextTrimming = TextTrimming.CharacterEllipsis;
+        _status.Margin = new Thickness(0, 8, 0, 0);
+        Grid.SetRow(_status, 3);
+        solution.Children.Add(_status);
+        Grid.SetRow(solution, 2);
+        layout.Children.Add(solution);
+        Refresh();
+    }
+
+    public void UpdateStateCode(string code)
+    {
+        if (_stateCode.Text != code) _stateCode.Text = code;
+        _stateCode.FontSize = _solver.CubeSize == 5 ? 12 : 14;
+        ToolTip.SetTip(_stateCode, $"각 면을 정면에서 보며 왼쪽 위부터 읽은 {_solver.CubeSize * _solver.CubeSize}개 색입니다. |는 행 구분입니다.\n" +
+            "U 위 · D 아래 · L 왼쪽 · R 오른쪽 · B 뒤 · F 앞\nW 흰색 · Y 노랑 · O 주황 · R 빨강 · B 파랑 · G 초록");
+        _copyState.IsEnabled = !string.IsNullOrEmpty(code);
+        _stateCopiedUntil = DateTime.MinValue;
+    }
+
+    public void Refresh()
+    {
+        // Update only changed text so a selection/scroll position survives animation ticks.
+        if (_solutionCode.Text != _solver.SolutionNotation) _solutionCode.Text = _solver.SolutionNotation;
+        bool idle = !_solver.IsRunning && !_scrambling && !_turning;
+        _localMode.IsEnabled = _lblMode.IsEnabled = _historyMode.IsEnabled = idle;
+        _solve.IsEnabled = idle && (_solver.UseHistoryMode || _solver.UseLblMode || _setup.IsReady);
+        RefreshSetup();
+        _process.IsEnabled = idle && _solver.CanProcess;
+        _stop.IsEnabled = _solver.IsRunning || _scrambling;
+        if (_historyButtonLayout != _solver.UseHistoryMode)
+        {
+            _historyButtonLayout = _solver.UseHistoryMode;
+            _buttons.ColumnDefinitions = new ColumnDefinitions(_solver.UseHistoryMode ? "*,8,80" : "*,8,*,8,*");
+            _process.IsVisible = !_solver.UseHistoryMode;
+            Grid.SetColumn(_stop, _solver.UseHistoryMode ? 2 : 4);
+        }
+        string solveLabel = _solver.UseHistoryMode ? "역수순 재생 시작" : "풀기";
+        if (!Equals(_solve.Content, solveLabel)) _solve.Content = solveLabel;
+        string model = _solver.UseHistoryMode ? $"누적 회전 기록: {_solver.HistoryCount}회\n선택하면 역수순을 미리 보여줍니다."
+            : $"{_solver.ModelDescription}\n{StepLabel(_solver.Step, _solver.CubeSize)}";
+        if (_model.Text != model) _model.Text = model;
+        string status = string.IsNullOrEmpty(_solver.StatusMessage)
+            ? "풀이 방식을 선택한 뒤 시작하세요." : _solver.StatusMessage;
+        if (_status.Text != status)
+        {
+            _status.Text = status;
+            _status.Foreground = _solver.Step == PipelineStep.Failed ? Brushes.OrangeRed : Brushes.White;
+            ToolTip.SetTip(_status, status);
+        }
+        _copySolution.IsEnabled = !string.IsNullOrEmpty(_solver.SolutionNotation);
+        string title = _solver.IsHistorySolution ? $"역수순 · {_solver.SolutionTurnCount}회"
+            : _solver.SolutionTurnCount > 0 ? $"해법 수순 · {_solver.SolutionTurnCount}회" : "해법 수순";
+        if (_solutionTitle.Text != title) _solutionTitle.Text = title;
+        string note = _solver.IsHistorySolution ? "기록을 줄이지 않고 순서·방향을 반대로"
+            : "풀이 시작 시점의 전체 수순";
+        if (_solutionNote.Text != note) _solutionNote.Text = note;
+        CopyLabel(_copyState, _stateCopiedUntil);
+        CopyLabel(_copySolution, _solutionCopiedUntil);
+    }
+
+    private void RefreshSetup()
+    {
+        LocalModelState state = _setup.State;
+        string solveTip = _solver.UseHistoryMode ? "표시된 역수순을 재생합니다."
+            : _solver.UseLblMode ? "모델 없이 LBL 7단계 해법을 계산하여 표시합니다."
+            : _setup.IsReady ? "로컬 모델로 해법을 계산하여 표시합니다."
+            : state == LocalModelState.Checking ? "모델 파일을 확인하는 중입니다." : "먼저 위에서 모델을 받으세요.";
+        if (_solveTip != solveTip)
+        {
+            _solveTip = solveTip;
+            ToolTip.SetTip(_solve, solveTip);
+        }
+        // 시작 시 확인(Checking) 중에는 상자를 숨겨, 모델이 있는 경우 깜빡이지 않게 합니다.
+        _setupBox.IsVisible = _solver.Method == SolveMethod.LocalModel && state is not (LocalModelState.Ready or LocalModelState.Checking);
+        if (!_setupBox.IsVisible) return;
+        string size = _setup.ModelBytes > 0 ? $"{_setup.ModelBytes / 1_000_000.0:F1} MB" : "";
+        string text = state switch
+        {
+            LocalModelState.EnvironmentMissing =>
+                "AI 실행 환경과 모델이 없습니다.\nPython 패키지(PyTorch 등)를 설치하고 모델을 받습니다. 시간이 몇 분 걸릴 수 있습니다.",
+            LocalModelState.ModelMissing => $"{_setup.ModelName} 모델이 없습니다 ({size}).\n한 번 받으면 오프라인으로 풉니다.",
+            LocalModelState.ModelCorrupt => "모델 파일이 손상되었거나 버전이 다릅니다.\n다시 받으세요.",
+            _ => _setup.Message,
+        };
+        if (_setupText.Text != text)
+        {
+            _setupText.Text = text;
+            ToolTip.SetTip(_setupText, _setup.Message);
+        }
+        _setupText.Foreground = state == LocalModelState.Failed ? Brushes.OrangeRed : Brushes.White;
+
+        bool working = state is LocalModelState.Installing or LocalModelState.Downloading;
+        double? progress = _setup.Progress;
+        _setupProgress.IsVisible = working;
+        _setupProgress.IsIndeterminate = progress is null;
+        if (progress is { } value) _setupProgress.Value = value;
+
+        string label = state switch
+        {
+            LocalModelState.Installing or LocalModelState.Downloading => "취소",
+            LocalModelState.EnvironmentMissing => "AI 환경 설치 + 모델 다운로드",
+            LocalModelState.Failed => "다시 시도",
+            LocalModelState.Checking => "확인 중",
+            _ => $"모델 다운로드 ({size})",
+        };
+        if (!Equals(_setupButton.Content, label)) _setupButton.Content = label;
+        _setupButton.IsEnabled = state != LocalModelState.Checking;
+    }
+
+    public void SetScrambling(bool scrambling) => _scrambling = scrambling;
+    public void SetTurning(bool turning) => _turning = turning;
+
+    private static string StepLabel(PipelineStep step, int size) => step switch
+    {
+        PipelineStep.Analysis => "1. 현재 상태 분석 중",
+        PipelineStep.Centers => "센터 정렬 중",
+        PipelineStep.Edges => "모서리 짝 맞추기 중",
+        PipelineStep.Parity => "패리티 보정 중",
+        PipelineStep.MovesGen => "2. 해법 탐색 중",
+        PipelineStep.Verifying => "3. 해법 검증 중",
+        PipelineStep.Ready => "해법 준비 완료 · 처리 버튼으로 실행",
+        PipelineStep.Executing => "4. 해법 재생 중",
+        PipelineStep.Done => "풀이 완료",
+        PipelineStep.Failed => "풀이 오류",
+        _ => $"현재 {6 * size * size}개 스티커로 해법을 계산합니다.",
+    };
+
+    private static RadioButton ModeOption(string text, bool selected) => new()
+    {
+        Content = text, GroupName = "CubeSolveMode", IsChecked = selected,
+        Foreground = Brushes.White, FontSize = 13, MinHeight = 28,
+    };
+
+    private static TextBlock Label(string text, double size, bool bold = false) => new()
+    {
+        Text = text, FontSize = size, Foreground = Brushes.White,
+        FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal,
+        TextWrapping = TextWrapping.Wrap,
+    };
+
+    private static TextBox CodeBox(string placeholder, double size)
+    {
+        var box = new TextBox
+        {
+            IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+            PlaceholderText = placeholder, FontFamily = new FontFamily("Menlo, Courier New"),
+            FontSize = size, Foreground = Brushes.White,
+            Background = new SolidColorBrush(Color.FromRgb(6, 11, 21)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(65, 90, 130)),
+            Padding = new Thickness(7, 5),
+            VerticalContentAlignment = VerticalAlignment.Top,
+        };
+        ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
+        return box;
+    }
+
+    private static Button ActionButton(string text, Color fill) => new()
+    {
+        Content = text, Height = 34, HorizontalContentAlignment = HorizontalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        Background = new SolidColorBrush(fill), Foreground = Brushes.White, FontSize = 13,
+        Padding = new Thickness(6, 2),
+    };
+
+    private static Button CopyButton() => new()
+    {
+        Content = "복사", Width = 62, Height = 26, FontSize = 11,
+        HorizontalContentAlignment = HorizontalAlignment.Center,
+        Background = new SolidColorBrush(Color.FromRgb(30, 60, 105)),
+        Foreground = Brushes.White, Padding = new Thickness(4, 1),
+    };
+
+    private static Grid Heading(string text, Button copy)
+        => Heading(Label(text, 13, true), copy);
+
+    private static Grid Heading(TextBlock title, Button copy)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        title.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(title);
+        Grid.SetColumn(copy, 1);
+        row.Children.Add(copy);
+        return row;
+    }
+
+    private static Border Divider() => new()
+    {
+        Height = 1, Margin = new Thickness(0, 0, 0, 4),
+        Background = new SolidColorBrush(Color.FromRgb(50, 70, 105)),
+    };
+
+    private static void CopyLabel(Button button, DateTime until)
+    {
+        string text = DateTime.UtcNow < until ? "복사됨" : "복사";
+        if (!Equals(button.Content, text)) button.Content = text;
+    }
+}

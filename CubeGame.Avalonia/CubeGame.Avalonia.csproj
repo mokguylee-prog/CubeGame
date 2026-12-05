@@ -23,6 +23,8 @@
   <!-- 아이콘을 빌드 출력에 포함 -->
   <ItemGroup>
     <AvaloniaResource Include="Assets/icon.png" />
+    <EmbeddedResource Include="../docs/SOLVING_GUIDE.md" LogicalName="CubeGame.Guide.Document" />
+    <EmbeddedResource Include="Assets/Guide/*.png" LogicalName="CubeGame.Guide.Image.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- 빌드 후: 루트에 CubeGame.app 번들 생성/갱신 (macOS) -->

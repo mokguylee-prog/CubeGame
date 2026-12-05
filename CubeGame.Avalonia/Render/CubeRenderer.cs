@@ -58,7 +58,7 @@ public class CubeRenderer
         _viewZ = new Vector3(state.Zx, state.Zy, state.Zz);
     }
 
-    public void Render(DrawingContext dc, int w, int h, Cube3x3 cube, LayerTurnAnimation? turn = null)
+    public void Render(DrawingContext dc, int w, int h, CubeNxN cube, LayerTurnAnimation? turn = null)
     {
         _cam.Position = new Vector3(0, 0, -6);
         _cam.Target = Vector3.Zero;
@@ -67,7 +67,7 @@ public class CubeRenderer
 
         List<FaceData> allFaces = new();
         foreach (var cubie in cube.AllCubies)
-            RenderCubie(cubie, allFaces, w, h, turn);
+            RenderCubie(cubie, allFaces, w, h, turn, cube.Size, cube.LayerStep);
 
         allFaces.Sort((a, b) => b.Depth.CompareTo(a.Depth));
 
@@ -80,11 +80,11 @@ public class CubeRenderer
         }
     }
 
-    private void RenderCubie(Cubie cubie, List<FaceData> faces, int w, int h, LayerTurnAnimation? turn)
+    private void RenderCubie(Cubie cubie, List<FaceData> faces, int w, int h, LayerTurnAnimation? turn, int size, int layerStep)
     {
-        float s = 0.45f;
+        float s = 0.45f * 3 / size;
         bool isTurning = turn?.Includes(cubie) == true;
-        var pos = RotateView(ApplyLayerTurn(cubie.WorldPos, turn, isTurning));
+        var pos = RotateView(ApplyLayerTurn(cubie.WorldPos * (3f / (size * layerStep)), turn, isTurning));
 
         var verts = new Vector3[8];
         for (int i = 0; i < 8; i++)
@@ -146,7 +146,7 @@ public class CubeRenderer
         return GetFaceName(front);
     }
 
-    public string GetFrontCubieLabel(Cube3x3 cube)
+    public string GetFrontCubieLabel(CubeNxN cube)
     {
         float minZ = float.MaxValue;
         string label = "";
@@ -162,7 +162,7 @@ public class CubeRenderer
         return label;
     }
 
-    public string GetDisplayLabel(Cube3x3 cube, CubeMode mode)
+    public string GetDisplayLabel(CubeNxN cube, CubeMode mode)
     {
         var face = GetFrontFaceName();
         return mode == CubeMode.Standard
@@ -179,7 +179,7 @@ public class CubeRenderer
         return (axis, visualLayer * sign);
     }
 
-    public static float GetCubeCenterX(int w) => w < 760 ? w / 2f + 30 : w / 2f + 85;
+    public static float GetCubeCenterX(int w) => w / 2f + 10; // Between the left controls (320px) and right panel (300px).
     public static float GetCubeCenterY(int h) => h / 2f + 18;
 
     private Vector3 RotateView(Vector3 vector)

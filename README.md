@@ -1,54 +1,174 @@
 # CubeGame
 
-A .NET 9 desktop Rubik's cube matching game built with Avalonia (cross-platform) and a legacy Windows Forms prototype.
+A .NET 9 desktop Rubik's cube game built with Avalonia, with a local pretrained AlphaCube neural solver and a legacy Windows Forms prototype.
 
 ![CubeGame screenshot](screenshots/screenshot.png)
 
 ## Gameplay
 
-Rotate a 3×3 cube with arrow keys, turn layers with `U`/`I`/`O`/`J`/`K`/`L`, and press **Space** when the visible front face matches the target. Score points, build combos, and use the AI undo solver to revert your moves.
+The app starts with a 3×3 cube. Select **3×3 / 4×4 / 5×5** with the buttons on the left. Rotate the view with arrow keys, turn individual layers with the left-side buttons, and press **Space** when the visible front face matches the target. Choose **고정 회전** or **랜덤 회전**, then click **회전으로 섞기** (animated) or **Quick 섞기** (instant). Select **로컬 모델로 풀기**, click **풀기** to calculate a solution, and **처리** to execute it. Move history is optional.
 
 ## Features
 
 - 3D isometric cube rendered manually with `DrawingContext` (no OpenGL)
 - Real-time layer turn animation with ease-in-out
 - Match detection, combo scoring, accuracy tracking
-- AI undo solver with optional OpenRouter-backed commentary
+- AlphaCube small pretrained neural model with CPU / Apple Silicon MPS inference
+- Model-free C# LBL solver, with seven verified teaching phases and phase names during playback
+- 4×4 and 5×5 reduction: centers, edge pairing, parity correction, then an AlphaCube or LBL 3×3 finish
+- Model moves checked independently in C# before animation
+- Cancellation and stale-result protection; optional move-history restoration
 - Auto-rotation idle animation
 - State persistence across sessions
 - Mouse-clickable HUD buttons
+- Fixed-count or bounded random-count scrambling, animated or instant (**Quick 섞기**), with cumulative move records
+- Playback banner at the top: current turn / total turns, remaining turns, and the LBL or reduction phase
+- Built-in illustrated LBL and CFOP help, plus a separate 4×4 / 5×5 reduction tab
 
 ## Quick Start
+
+Install .NET SDK 9 to run the app. **LBL 방식으로 풀기** and history mode work without Python, model files, or internet access on all three sizes. For the optional AlphaCube mode, install Python 3.11–3.13. Its model is not stored in this repository (`.ai-venv/` and `.ai-models/` are git-ignored). Prepare it once, either from the app or from a terminal:
+
+- **In the app:** if the model is missing, the right panel shows a box under **로컬 모델로 풀기** with a download button (see [Local AI solving](#local-ai-solving)).
+- **In a terminal:**
+
+```bash
+./setup-local-ai.sh
+```
+
+The script creates `.ai-venv/`, installs pinned Python dependencies, and downloads the 26.7 MB **AlphaCube small** checkpoint into `.ai-models/`. The published SHA-256 is checked. Normal solving then uses local inference and does not require API keys or an internet connection. The model is a neural network guiding beam search; it does not guarantee the shortest solution.
 
 ```bash
 dotnet build CubeGame.sln
 ./run-avalonia.sh        # macOS
 ```
 
+`run-avalonia.sh` also detects .NET 9 installed at `~/.local/share/dotnet9/`.
+
 On Windows/Linux: `dotnet run --project CubeGame.Avalonia`
+
+The current local-model launcher uses `.ai-venv/bin/python` on macOS/Linux.
+
+## Local AI solving
+
+0. If the model is not ready, an orange box appears under the mode options and **풀기** is disabled:
+   - **모델 다운로드 (26.7 MB)** — the Python environment exists but the checkpoint is missing or fails its SHA-256 check. Runs `ai/prepare_model.py --json` and shows a progress bar.
+   - **AI 환경 설치 + 모델 다운로드** — `.ai-venv/` is missing. Runs `setup-local-ai.sh` (installs pinned packages such as PyTorch, then downloads the model). This can take several minutes and needs Python 3.11–3.13.
+   - While working the button becomes **취소**; after a failure it becomes **다시 시도**. The box disappears once the checkpoint passes its checksum.
+1. Select **로컬 모델로 풀기** at the top of the right panel (the default). **LBL 방식으로 풀기** and **기록 역순으로 풀기** are mutually exclusive alternatives below it.
+2. Scramble or reopen a saved cube, then click **풀기**. Model loading, search, and C# verification produce a displayed solution without turning the cube.
+3. Click **처리** to execute the prepared solution. **중지** stops calculation or pauses execution; the full notation stays visible. After the in-flight turn commits, **처리** resumes only the remaining turns.
+
+Local mode always shows **풀기 / 처리 / 중지** as three separate buttons. **처리** is enabled only when a valid solution is ready. Turning or scrambling the cube after preparation invalidates it and requires **풀기** again. History mode keeps its separate **역수순 재생 시작 / 중지** controls.
+
+The worker receives all 54, 96, or 150 stickers for the selected size. For 3×3, AlphaCube normalizes the centers and searches directly. For 4×4 and 5×5, reduction first aligns centers and pairs edges, correcting parity when needed; AlphaCube then solves the resulting virtual 3×3. The combined notation is checked against an immutable copy of the original-size C# cube. A failed or stale result does not enter the animation queue. Manual layer turns are blocked during model solving; resetting cancels the old request.
+
+Selecting **기록 역순으로 풀기** immediately previews the inverse sequence without moving the cube. Click **역수순 재생 시작** separately to execute it. Each committed turn is recorded; repeated scrambles keep the existing records. Two fixed 20-turn scrambles therefore expose 40 inverse quarter turns, including inner layers on 4×4 and 5×5. Inverse playback consumes one record per completed turn, so stopping and previewing again retains the correct remaining sequence. Records are kept for the current app session; **Reset cube** or changing cube size clears them. Each size has a separate saved cube state. Restoration returns to the state where recording began, which need not be solved. The original `AiSolverService.cs` remains as legacy code and is not called by the default local-model flow.
+
+**큐브 현재 상태 코드** shows all six faces and updates after every completed layer turn, scramble, reset, and saved-state load. Its **복사** button copies the six lines, using `U/D/L/R/B/F` for faces, `W/Y/O/R/B/G` for colors, and `|` between rows. Viewing the cube from another angle does not change this fixed-face encoding.
+
+**해법 수순** has its own selectable, scrollable text field and copy button. Stopping or completing playback keeps the full sequence for the state at the start of that solve; progress and stop messages appear below it. Starting a new local solve or resetting the cube clears the old sequence.
+
+Copying **해법 수순** writes the full sequence to the system clipboard and fills **솔루션 직접 입력** on the left. The input panel also has **붙여넣기 / ▶ 실행 / 지우기** buttons. **붙여넣기** replaces the input with clipboard text; normal `⌘V` / `Ctrl+V` remains available inside the field. Pasting does not execute turns until **▶ 실행** is clicked.
+
+## LBL solving without a model
+
+Select **LBL 방식으로 풀기**, directly below local-model mode. **풀기** calculates and verifies the full solution without moving the cube; **처리** executes it; **중지** pauses while retaining the full notation, and **처리** resumes the remaining turns. The banner shows the current teaching phase as well as the turn count. Changing methods discards prepared moves and retains the committed movement history.
+
+The seven phases match the bundled guide: white cross, white corners, middle edges, yellow cross, yellow face, yellow-corner positions, and yellow-edge positions. At the beginning, whole-cube layer turns put white down and green in front. The cross uses a small piece-pattern search; later phases select beginner insertion, Sune/Antisune, A-perm, and Ua/Ub formulas. Each phase checks its goal and the already completed layers. The original-size cube must pass full replay verification before the solution is offered.
+
+This path is entirely C#, including 4×4/5×5 reduction, and needs neither `.ai-venv` nor `.ai-models`. It does not invoke AlphaCube or use scramble history. The 3×3 test set of 360 random states required 97–217 quarter turns; `R2` counts as two turns. The method is intended to show the layer sequence and does not guarantee a shortest solution. Four-by-four and five-by-five add their reduction turns first.
+
+## Scrambling
+
+- **고정 회전:** repeat the configured count (default 20).
+- **랜덤 회전:** choose a count within the editable inclusive range (default 10–40) on each click. When the range has at least two values, the next random count differs from the previous random count.
+- **회전으로 섞기:** animates each turn. **중지** can stop a long scramble after the in-flight turn completes.
+- **Quick 섞기:** generates the same kind of random sequence and applies it instantly, without animation. Every turn is still recorded, so **기록 역순으로 풀기** can restore it, and the state code and saved state update as usual.
+- Counts are 90-degree turns and accept 1–1000. The panel shows the current batch and cumulative record count.
+- All outer and inner layers of the selected size participate in scrambling.
+
+## Tests
+
+After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every outer and inner layer for sizes 3–5, C#/Python coordinate agreement, inverse and half turns, notation rejection, separate saves, cumulative inverse playback, cancellation, stale requests, and real neural inference. The 4×4/5×5 tests pass current facelets without move history, exercise parity positions, and verify the complete solution independently on the original-sized C# cube. For tests that do not require the model: `dotnet test CubeGame.sln --filter 'Category!=LocalModel'`. `LocalModelSetupTests` check the missing/corrupt/ready states and the in-app download (progress, checksum, failure) offline, using a temporary folder and a `file://` checkpoint.
+
+`QuickScrambleTests` check that instant scrambling equals turn-by-turn scrambling on 3×3–5×5 and keeps a reversible history. `SolverTests` also check the playback banner counts (current / total / remaining) across stop and resume.
+
+`LblSolverTests` require no model. They solve 360 random 3×3 states and 20 states each for 4×4 and 5×5, check every LBL phase boundary, exercise parity, and cover explicit processing, stop/resume, exclusive mode selection, stale calculations, and impossible-state rejection.
 
 ## Controls
 
 | Key           | Action                     |
 |---------------|----------------------------|
 | Arrow keys    | Rotate camera view         |
+| Right-button drag on cube view | Rotate the view without changing facelets or move history |
+| 3×3 / 4×4 / 5×5 buttons | Select cube size; startup defaults to 3×3 |
+| Layer buttons | Turn the labeled fixed-face layer; **역방향** reverses direction |
 | `U` `I` `O`   | Top / Middle / Bottom layer|
 | `J` `K` `L`   | Left / Center / Right layer|
 | `Shift`+layer | Reverse direction          |
 | `T`           | Toggle auto-rotation       |
 | `Space`       | Match front face to target |
-| `R`           | Reset                      |
-| `H`           | Toggle help overlay        |
+| `R`           | Reset score                |
+| `1` / `2`     | Display mode: standard face names / current cubie coordinate (debug) |
+| `H`           | Open LBL / CFOP / reduction help |
 | `Escape`      | Exit                       |
+
+## 큐브 상태 입력 검증 기록 (Kociemba)
+
+입력한 큐브 상태가 올바르게 해석되었는지 확인한 기록입니다.
+
+- **색 개수:** 여섯 색이 각각 9개로 맞습니다.
+- **읽는 방향:** 각 면의 3줄을 어느 방향으로 읽었는지 확실하지 않아, 6개 면의 회전 조합 4,096가지(4⁶)를 모두 Kociemba 솔버로 시험했습니다. 풀 수 있는 상태가 되는 조합은 하나뿐이었고, 그 조합은 입력한 순서 그대로였습니다.
+- **입력 규칙:** 위·앞·좌·우·뒤 면은 그 면을 정면으로 볼 때 왼쪽 위부터 읽습니다. 아래 면은 앞쪽 줄부터 읽습니다(표준 전개도 방식). 따라서 입력은 맞게 해석되었다고 봐도 됩니다.
+- **해법의 성격:** 솔버가 낸 해법은 사람이 외워 쓰는 단계별 공식(LBL, CFOP 등)이 아니라 컴퓨터가 계산한 짧은 경로입니다. 처음부터 끝까지 순서대로 따라 돌리면 됩니다.
+
+이 앱의 AI 솔버([ai/solve_cube.py](ai/solve_cube.py))는 Kociemba가 아니라 AlphaCube를 씁니다. 위 검증은 별도로 Kociemba 솔버로 한 것입니다.
+
+## 해법 가이드 (LBL · CFOP · 축소법)
+
+사람이 외워 쓰는 단계별 해법은 [docs/SOLVING_GUIDE.md](docs/SOLVING_GUIDE.md)에 SVG 그림과 함께 정리했습니다.
+
+프로그램 상단 **해법 도움말 · LBL / CFOP / 축소법 (H)** 버튼이나 `H` 키로 열 수 있습니다. **LBL · 층별 공법 / CFOP · 2-look / 4×4·5×5 축소법** 탭이 분리되어 있고 왼쪽에서 단계를 선택합니다. 문서와 그림 13개를 실행 파일에 포함하므로 원본 문서 폴더나 인터넷 연결 없이 도움말을 볼 수 있습니다. 도움말 창은 `H`, `Esc`, **닫기**로 닫습니다.
+
+- **LBL:** 흰 십자부터 노란 모서리까지 7단계
+- **CFOP:** Cross, F2L 기본 상황, 2-look OLL(10가지), 2-look PLL(6가지)
+- **축소법:** 크기 선택, 센터, 모서리 짝 맞추기, 패리티, AlphaCube 마무리, 안쪽 층 조작
+
+그림은 [docs/make_cube_svgs.py](docs/make_cube_svgs.py)가 큐브 시뮬레이션으로 만들며, 만들 때 모든 공식을 검증합니다.
+
+앱에 포함되는 PNG는 [docs/render_guide_assets.py](docs/render_guide_assets.py)로 SVG를 2배 크기로 렌더링합니다. 렌더링할 때만 CairoSVG 2.8.2와 한글 글꼴이 필요하며, 앱 도움말 실행에는 필요하지 않습니다.
+
+![LBL 2단계 예시](docs/img/lbl-2-corners.svg)
+
+## 4×4·5×5 축소법 + AlphaCube
+
+기본은 **3×3**이며 왼쪽 **3×3 / 4×4 / 5×5** 버튼으로 전환합니다. 크기마다 큐브 상태를 따로 저장하고, 크기를 바꾸면 회전 기록과 준비된 해법은 초기화합니다. 회전·섞기·풀이 중에는 크기를 바꿀 수 없습니다.
+
+AlphaCube 자체는 입력 324개(54개 스티커 × 6색), 출력 18개인 3×3 전용 모델입니다. 4×4와 5×5는 다음 절차로 지원합니다.
+
+1. 현재 6면 상태를 읽어 센터를 같은 색으로 정렬합니다.
+2. 모서리 날개 조각을 짝 맞춥니다. 5×5는 각 모서리의 가운데 조각을 기준으로 양쪽 날개를 맞춥니다.
+3. 필요하면 날개 순열 패리티를 보정합니다. 4×4는 축소 상태의 PLL 패리티도 보정합니다.
+4. 축소된 가상 3×3을 기존 AlphaCube small로 풉니다.
+5. 전체 수순을 원래 크기의 Python 큐브와 별도 C# 큐브에 적용해 여섯 면 완성을 검증한 뒤 표시합니다.
+
+`ai/reduction.py`는 순수 3순환 교환자를 이용하는 절차식 구현입니다. 회전 기록이나 대용량 외부 조회표는 사용하지 않습니다. **풀기**는 계산과 검증만 하며, **처리**에서 센터·모서리·패리티·AlphaCube 마무리 단계가 표시됩니다. **중지** 후 남은 수순을 이어서 실행할 수 있습니다. 최단 해법은 보장하지 않으며, 테스트한 무작위 상태에서는 약 300~550회의 90도 회전이 필요했습니다.
+
+왼쪽 층 회전 버튼은 시점과 무관하게 고정된 면을 기준으로 합니다. `2R`은 오른쪽에서 두 번째 층 **하나만** 90도 돌리는 표기이고, `R2`는 바깥 오른쪽 층을 180도, `2R2`는 두 번째 층을 180도 돌립니다. `M/E/S`는 홀수 크기의 한가운데 층입니다. `Rw` 같은 wide 표기는 직접 입력에서 지원하지 않습니다.
 
 ## Project Structure
 
 ```
 CubeGame.Avalonia/     # Primary cross-platform app (Avalonia)
-  ├── Game/            # Game state, input, mode
-  ├── Scene/           # Cubie + 3×3 cube model
+  ├── Game/            # Game state, input, mode, scramble settings
+  ├── Scene/           # Cubie + CubeNxN (3×3 / 4×4 / 5×5)
   ├── Render/          # Camera, projection, cube renderer
-  ├── UI/              # HUD overlay
-  └── AI/              # Undo solver + OpenRouter AI comment
+  ├── UI/              # Size/layer/scramble controls, HUD, solving guide
+  └── AI/              # Local inference, C# LBL/reduction, verification, and playback controller
+ai/                    # Geometric NxN reducer, AlphaCube worker, dependencies and manifest
+CubeGame.Tests/        # Unit and local-model integration tests
 CubeGame.WinForms/     # Legacy Windows-only prototype (not in solution)
 ```
+
+Model and code attribution: [AlphaCube](https://github.com/kyo-takano/alphacube), Kyo Takano, MIT license. See [third-party notices](ai/THIRD_PARTY_NOTICES.md).

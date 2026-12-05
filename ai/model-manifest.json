@@ -1,0 +1,11 @@
+{
+  "name": "AlphaCube small",
+  "model_id": "small",
+  "filename": "small.zip",
+  "url": "https://github.com/kyo-takano/alphacube/releases/download/assets/small.zip",
+  "sha256": "f3410e382983f5b1a5115d18c4d683b2068bc38a537ce62ee16d94c91bed7292",
+  "bytes": 26721826,
+  "package_version": "0.1.6",
+  "source": "https://github.com/kyo-takano/alphacube",
+  "license": "MIT"
+}

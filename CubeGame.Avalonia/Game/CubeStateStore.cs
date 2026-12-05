@@ -13,38 +13,35 @@ public static class CubeStateStore
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
-    private static string SavePath
+    private static string SavePath(int size, string? directory)
     {
-        get
-        {
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CubeGame");
-            Directory.CreateDirectory(dir);
-            return Path.Combine(dir, "cube-state.json");
-        }
+        var dir = directory ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CubeGame");
+        Directory.CreateDirectory(dir);
+        return Path.Combine(dir, size == 3 ? "cube-state.json" : $"cube-state-{size}.json");
     }
 
-    public static void Save(Cube3x3 cube, CubeRenderer renderer)
+    public static void Save(CubeNxN cube, CubeRenderer renderer, string? directory = null)
     {
         var data = new CubeSaveData
         {
+            Size = cube.Size,
             View = renderer.CaptureView(),
             Cubies = cube.AllCubies.Select(CubieSaveData.FromCubie).ToList()
         };
 
-        File.WriteAllText(SavePath, JsonSerializer.Serialize(data, Options));
+        File.WriteAllText(SavePath(cube.Size, directory), JsonSerializer.Serialize(data, Options));
     }
 
-    public static bool Load(Cube3x3 cube, CubeRenderer renderer)
+    public static bool Load(CubeNxN cube, CubeRenderer renderer, string? directory = null)
     {
-        if (!File.Exists(SavePath)) return false;
+        if (!File.Exists(SavePath(cube.Size, directory))) return false;
 
         try
         {
-            var json = File.ReadAllText(SavePath);
+            var json = File.ReadAllText(SavePath(cube.Size, directory));
             var data = JsonSerializer.Deserialize<CubeSaveData>(json, Options);
-            if (data?.Cubies is null || data.Cubies.Count != 27) return false;
+            if (data?.Cubies is null || data.Size != cube.Size || data.Cubies.Count != cube.Size * cube.Size * cube.Size) return false;
 
             cube.Restore(data.Cubies.Select(c => c.ToCubie()));
             renderer.RestoreView(data.View);
@@ -58,7 +55,8 @@ public static class CubeStateStore
 
     private sealed class CubeSaveData
     {
-        public int Version { get; set; } = 1;
+        public int Version { get; set; } = 2;
+        public int Size { get; set; } = 3;
         public ViewState? View { get; set; }
         public List<CubieSaveData> Cubies { get; set; } = [];
     }

@@ -1,102 +1,88 @@
+using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using CubeGame.Avalonia.Scene;
 
 namespace CubeGame.Avalonia.AI;
 
-/// <summary>
-/// 루빅스 큐브 표준 표기법(Rubik's notation) 파서.
-///
-/// 지원 기호:
-///   면(Face): U D R L F B
-///   수식(Suffix): ' = 역방향, 2 = 두 번
-///   슬라이스: M(L방향), E(D방향), S(F방향)
-///
-/// 게임 내부 좌표 규칙 (Cube3x3 기준):
-///   U  → (Y, +1, cw=true)   U' → (Y, +1, cw=false)
-///   D  → (Y, -1, cw=false)  D' → (Y, -1, cw=true)
-///   R  → (X, +1, cw=true)   R' → (X, +1, cw=false)
-///   L  → (X, -1, cw=false)  L' → (X, -1, cw=true)
-///   F  → (Z, -1, cw=false)  F' → (Z, -1, cw=true)
-///   B  → (Z, +1, cw=true)   B' → (Z, +1, cw=false)
-///   M  → (X,  0, cw=false)  E  → (Y,  0, cw=false)  S → (Z, 0, cw=false)
-/// </summary>
+/// <summary>Face turns and individual inner slices: 2R = second layer, R2 = half turn.</summary>
 public static class RubikNotation
 {
     public record Move(LayerAxis Axis, int Layer, bool Clockwise);
+    private static readonly Regex TokenRe = new(@"^(?<depth>[1-5]?)(?<face>[UDRLFBMES])(?<suffix>2'?|')?$", RegexOptions.Compiled);
 
-    // 기본 이동 테이블 (prime 없는 단일 이동)
-    private static readonly Dictionary<char, Move> BaseMap = new()
+    public static List<Move> Parse(string text, int size = 3)
+        => TryParse(text, out var moves, out _, size) ? moves : new List<Move>();
+
+    public static bool TryParse(string text, out List<Move> result, out string error, int size = 3)
     {
-        ['U'] = new(LayerAxis.Y,  1, true),
-        ['D'] = new(LayerAxis.Y, -1, false),
-        ['R'] = new(LayerAxis.X,  1, true),
-        ['L'] = new(LayerAxis.X, -1, false),
-        ['F'] = new(LayerAxis.Z, -1, false),
-        ['B'] = new(LayerAxis.Z,  1, true),
-        ['M'] = new(LayerAxis.X,  0, false),   // L과 같은 방향
-        ['E'] = new(LayerAxis.Y,  0, false),   // D와 같은 방향
-        ['S'] = new(LayerAxis.Z,  0, false),   // F와 같은 방향
-    };
-
-    // [UDRLFBMES] 뒤에 선택적으로 ' 또는 2 가 붙는 패턴
-    private static readonly Regex TokenRe =
-        new(@"[UDRLFBMES][w]?[2']?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-    /// <summary>
-    /// 문자열에서 이동 수식을 파싱해 게임 이동 목록을 반환합니다.
-    /// AI 응답에 설명 텍스트가 섞여 있어도 안전하게 추출합니다.
-    /// </summary>
-    public static List<Move> Parse(string text)
-    {
-        var result = new List<Move>();
-        if (string.IsNullOrWhiteSpace(text)) return result;
-
-        // 2' 나 '2 같은 이상한 조합 정규화
-        text = text.Replace("2'", "2").Replace("'2", "2");
-
-        foreach (System.Text.RegularExpressions.Match m in TokenRe.Matches(text))
+        result = new List<Move>();
+        error = "";
+        if (size is not (3 or 4 or 5)) { error = "지원하지 않는 큐브 크기입니다."; return false; }
+        if (string.IsNullOrWhiteSpace(text)) { error = "큐브 수순이 비어 있습니다."; return false; }
+        int radius = size % 2 == 0 ? size - 1 : size / 2;
+        int step = size % 2 == 0 ? 2 : 1;
+        foreach (string raw in Regex.Split(text.Trim().Replace('’', '\'').Replace('′', '\''), @"\s+"))
         {
-            var raw = m.Value.ToUpperInvariant().Replace("W", ""); // Wide move 'w' 무시
-            if (raw.Length == 0) continue;
-
-            var face   = raw[0];
-            bool prime  = raw.Contains('\'');
-            bool doubleTurn = raw.Contains('2');
-
-            if (!BaseMap.TryGetValue(face, out var baseMove)) continue;
-
-            // prime이면 clockwise 반전
-            var move = prime
-                ? baseMove with { Clockwise = !baseMove.Clockwise }
-                : baseMove;
-
-            result.Add(move);
-            if (doubleTurn) result.Add(move); // 2회전 = 같은 방향으로 한 번 더
-        }
-
-        return result;
-    }
-
-    /// <summary>게임 이동을 표준 표기법 문자열로 변환 (디버그/로그용)</summary>
-    public static string ToNotation(Move move)
-    {
-        foreach (var (face, baseMove) in BaseMap)
-        {
-            if (baseMove.Axis == move.Axis && baseMove.Layer == move.Layer)
+            var match = TokenRe.Match(raw);
+            if (!match.Success)
             {
-                bool needPrime = (baseMove.Clockwise != move.Clockwise);
-                return needPrime ? $"{face}'" : face.ToString();
+                error = $"지원하지 않는 수순: {raw}. 면 기호, 안쪽 층(2R 등), '·2 표기를 사용하세요.";
+                result.Clear(); return false;
             }
+            char face = match.Groups["face"].Value[0];
+            string prefix = match.Groups["depth"].Value;
+            int depth = prefix.Length == 0 ? 1 : int.Parse(prefix);
+            bool middle = face is 'M' or 'E' or 'S';
+            if (depth > size || (middle && (size % 2 == 0 || prefix.Length != 0)))
+            {
+                error = $"{size}×{size}에서 사용할 수 없는 층입니다: {raw}";
+                result.Clear(); return false;
+            }
+            LayerAxis axis = face switch
+            {
+                'R' or 'L' or 'M' => LayerAxis.X,
+                'U' or 'D' or 'E' => LayerAxis.Y,
+                _ => LayerAxis.Z,
+            };
+            bool positive = face is 'U' or 'R' or 'B';
+            int layer = middle ? 0 : (positive ? 1 : -1) * (radius - (depth - 1) * step);
+            string suffix = match.Groups["suffix"].Value;
+            bool clockwise = positive != suffix.Contains('\'');
+            var move = new Move(axis, layer, clockwise);
+            result.Add(move);
+            if (suffix.StartsWith('2')) result.Add(move);
         }
-        return "?";
+        return true;
     }
 
-    /// <summary>이동 목록을 표기법 문자열로 변환 (디버그/로그용)</summary>
-    public static string ToNotationString(IEnumerable<Move> moves)
+    public static string ToNotation(Move move, int size = 3)
+    {
+        int radius = size % 2 == 0 ? size - 1 : size / 2;
+        int step = size % 2 == 0 ? 2 : 1;
+        if (Math.Abs(move.Layer) > radius || (move.Layer + radius) % step != 0) return "?";
+        char face;
+        string prefix = "";
+        if (move.Layer == 0) face = move.Axis switch { LayerAxis.X => 'M', LayerAxis.Y => 'E', _ => 'S' };
+        else
+        {
+            face = move.Axis switch
+            {
+                LayerAxis.X => move.Layer > 0 ? 'R' : 'L',
+                LayerAxis.Y => move.Layer > 0 ? 'U' : 'D',
+                _ => move.Layer > 0 ? 'B' : 'F',
+            };
+            int depth = (radius - Math.Abs(move.Layer)) / step + 1;
+            if (depth > 1) prefix = depth.ToString();
+        }
+        bool normalClockwise = face is 'U' or 'R' or 'B';
+        return prefix + face + (move.Clockwise == normalClockwise ? "" : "'");
+    }
+
+    public static string ToNotationString(IEnumerable<Move> moves, int size = 3)
     {
         var parts = new List<string>();
-        foreach (var m in moves) parts.Add(ToNotation(m));
+        foreach (var move in moves) parts.Add(ToNotation(move, size));
         return string.Join(" ", parts);
     }
 }

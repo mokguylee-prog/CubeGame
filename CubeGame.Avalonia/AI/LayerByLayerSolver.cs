@@ -17,6 +17,15 @@ internal sealed class LayerByLayerSolver(CubeNxN cube, CancellationToken cancell
     public long Nodes { get; private set; }
     private static readonly Lazy<CrossTable> Cross = new(() => new CrossTable());
 
+    internal static List<RubikNotation.Move> SolveWhiteCross(CubeNxN cube, CancellationToken cancellationToken)
+    {
+        var solver = new LayerByLayerSolver(cube, cancellationToken);
+        solver.OrientWhiteDown();
+        solver._scheme = Centers(cube);
+        solver.SolveCross();
+        return solver._moves;
+    }
+
     public (List<RubikNotation.Move> Moves, List<SolveStage> Stages) Solve(Action<string> progress)
     {
         if (cube.Size != 3) throw new ArgumentException("LBL 마무리에는 3×3 상태가 필요합니다.");

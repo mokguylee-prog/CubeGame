@@ -9,7 +9,7 @@ using CubeGame.Avalonia.Scene;
 namespace CubeGame.Avalonia.AI;
 
 public enum PipelineStep { None, Analysis, Centers, Edges, Parity, MovesGen, Verifying, Ready, Executing, Done, Failed }
-public enum SolveMethod { LocalModel, Lbl, History }
+public enum SolveMethod { LocalModel, Lbl, History, Cfop }
 
 /// <summary>Local neural inference, independent verification, and animation queues.</summary>
 public class SolveController
@@ -17,6 +17,7 @@ public class SolveController
     private readonly Stack<(LayerAxis Axis, int Layer, bool Clockwise)> _moveHistory = new();
     private readonly ILocalCubeSolver _localSolver;
     private readonly ILocalCubeSolver _lblSolver;
+    private readonly ILocalCubeSolver _cfopSolver;
     private readonly Func<Action, Task> _dispatch;
     private CancellationTokenSource? _cts;
     private long _requestVersion;
@@ -43,10 +44,12 @@ public class SolveController
         public int RequestedPosition => ProjectedPosition + Navigation.Sum();
     }
 
-    public SolveController(ILocalCubeSolver? localSolver = null, Func<Action, Task>? dispatch = null, ILocalCubeSolver? lblSolver = null)
+    public SolveController(ILocalCubeSolver? localSolver = null, Func<Action, Task>? dispatch = null,
+        ILocalCubeSolver? lblSolver = null, ILocalCubeSolver? cfopSolver = null)
     {
         _localSolver = localSolver ?? new LocalCubeSolver();
         _lblSolver = lblSolver ?? new LblCubeSolver();
+        _cfopSolver = cfopSolver ?? new CfopCubeSolver();
         _dispatch = dispatch ?? DispatchToUiAsync;
     }
 
@@ -60,6 +63,11 @@ public class SolveController
     {
         get => Method == SolveMethod.Lbl;
         set => SetMethod(value ? SolveMethod.Lbl : UseLblMode ? SolveMethod.LocalModel : Method);
+    }
+    public bool UseCfopMode
+    {
+        get => Method == SolveMethod.Cfop;
+        set => SetMethod(value ? SolveMethod.Cfop : UseCfopMode ? SolveMethod.LocalModel : Method);
     }
     public int CubeSize { get; private set; } = 3;
     public SolveStage[] SolutionStages { get; private set; } = Array.Empty<SolveStage>();
@@ -112,14 +120,20 @@ public class SolveController
         Method = method;
         ModelDescription = DefaultDescription();
         if (UseHistoryMode) PreviewHistory();
-        else ReportStatus(UseLblMode
-            ? "모델 없이 LBL 7단계 해법을 계산합니다. 풀기를 누르세요."
-            : "현재 상태의 AlphaCube 해법을 계산합니다. 풀기를 누르세요.");
+        else ReportStatus(Method switch
+        {
+            SolveMethod.Lbl => "모델 없이 LBL 7단계 해법을 계산합니다. 풀기를 누르세요.",
+            SolveMethod.Cfop => "모델 없이 CFOP 4단계 해법을 계산합니다. 풀기를 누르세요.",
+            _ => "현재 상태의 AlphaCube 해법을 계산합니다. 풀기를 누르세요.",
+        });
     }
 
-    private string DefaultDescription() => UseLblMode
-        ? CubeSize == 3 ? "LBL 7단계 · 모델 없이 계산" : $"축소법 {CubeSize}×{CubeSize} + LBL 7단계"
-        : CubeSize == 3 ? "AlphaCube small · 로컬 신경망" : $"축소법 {CubeSize}×{CubeSize} + AlphaCube small";
+    private string DefaultDescription() => Method switch
+    {
+        SolveMethod.Lbl => CubeSize == 3 ? "LBL 7단계 · 모델 없이 계산" : $"축소법 {CubeSize}×{CubeSize} + LBL 7단계",
+        SolveMethod.Cfop => CubeSize == 3 ? "CFOP 4단계 · 2-look · 모델 없이 계산" : $"축소법 {CubeSize}×{CubeSize} + CFOP 4단계 · 2-look",
+        _ => CubeSize == 3 ? "AlphaCube small · 로컬 신경망" : $"축소법 {CubeSize}×{CubeSize} + AlphaCube small",
+    };
 
     public void SetCubeSize(int size)
     {
@@ -240,9 +254,14 @@ public class SolveController
         IsRunning = true;
         Step = PipelineStep.Analysis;
         Attempt = 1;
-        bool lbl = UseLblMode;
-        ReportStatus(lbl ? "현재 6면 상태로 LBL 7단계 풀이를 시작합니다." : "현재 6면 상태로 AlphaCube 로컬 풀이를 시작합니다.");
-        PreparationTask = RunLocalPipelineAsync(snapshot, cube, source, version, lbl);
+        var method = Method;
+        ReportStatus(method switch
+        {
+            SolveMethod.Lbl => "현재 6면 상태로 LBL 7단계 풀이를 시작합니다.",
+            SolveMethod.Cfop => "현재 6면 상태로 CFOP 4단계 풀이를 시작합니다.",
+            _ => "현재 6면 상태로 AlphaCube 로컬 풀이를 시작합니다.",
+        });
+        PreparationTask = RunLocalPipelineAsync(snapshot, cube, source, version, method);
     }
 
     private void StartHistoryMode(CubeNxN? cube, CubeNotationFrame? referenceFrame)
@@ -269,12 +288,14 @@ public class SolveController
     }
 
     private async Task RunLocalPipelineAsync(CubeNxN snapshot, CubeNxN liveCube,
-        CancellationTokenSource source, long version, bool lbl)
+        CancellationTokenSource source, long version, SolveMethod method)
     {
         var ct = source.Token;
+        string name = method switch { SolveMethod.Lbl => "LBL", SolveMethod.Cfop => "CFOP", _ => "AlphaCube" };
         try
         {
-            LocalSolveResult result = await (lbl ? _lblSolver : _localSolver).SolveAsync(snapshot, progress =>
+            var solver = method switch { SolveMethod.Lbl => _lblSolver, SolveMethod.Cfop => _cfopSolver, _ => _localSolver };
+            LocalSolveResult result = await solver.SolveAsync(snapshot, progress =>
                 PublishAsync(ct, version, () =>
                 {
                     Step = progress.Stage switch
@@ -284,6 +305,7 @@ public class SolveController
                         "parity" => PipelineStep.Parity,
                         "searching" => PipelineStep.MovesGen,
                         "lbl" => PipelineStep.MovesGen,
+                        "cfop" => PipelineStep.MovesGen,
                         _ => PipelineStep.Analysis,
                     };
                     ReportStatus(progress.Message);
@@ -308,7 +330,7 @@ public class SolveController
                     ReportStatus("계산 중 큐브가 변경되었습니다. 현재 상태로 다시 풀어 주세요.");
                     return;
                 }
-                string label = lbl ? "LBL 풀이" : "AlphaCube 풀이";
+                string label = name + " 풀이";
                 _playback = new PlaybackState(moves, CubeStateCodec.Fingerprint(snapshot), label, requiresSolved: true);
                 SolutionNotation = result.Moves.Trim();
                 SolutionStages = result.Stages ?? Array.Empty<SolveStage>();
@@ -329,7 +351,7 @@ public class SolveController
             {
                 IsRunning = false;
                 Step = PipelineStep.Failed;
-                ReportStatus($"{(lbl ? "LBL" : "로컬")} 풀이 실패: {error.Message}");
+                ReportStatus($"{name} 풀이 실패: {error.Message}");
             });
         }
         finally

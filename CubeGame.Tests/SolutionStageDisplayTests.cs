@@ -15,7 +15,7 @@ public class SolutionStageLayoutTests
         const string original = "R2' U F2 L' D2 B R2 F' U2";
         var stages = new[] { 2, 3, 5, 6, 8, 11, 14 }
             .Select((end, i) => new SolveStage($"LBL {i + 1}단계", end)).ToArray();
-        string displayed = SolutionNotationLayout.SeparateLblStages(original, stages, 3);
+        string displayed = SolutionNotationLayout.SeparateStages(original, stages, 3);
         Assert.Equal("R2'\n\nU\n\nF2\n\nL'\n\nD2\n\nB R2\n\nF' U2", displayed);
         Assert.Equal(RubikNotation.Parse(original), RubikNotation.Parse(displayed));
         var spans = RubikNotation.TokenSpans(displayed);
@@ -29,9 +29,9 @@ public class SolutionStageLayoutTests
     {
         var stages = new[] { 0, 0, 1, 1, 1, 2, 3 }
             .Select((end, i) => new SolveStage($"LBL {i + 1}단계", end)).ToArray();
-        Assert.Equal("R\n\nU\n\nF", SolutionNotationLayout.SeparateLblStages("R U F", stages, 3));
+        Assert.Equal("R\n\nU\n\nF", SolutionNotationLayout.SeparateStages("R U F", stages, 3));
         const string original = " R2  U'\n F ";
-        Assert.Equal(original, SolutionNotationLayout.SeparateLblStages(original,
+        Assert.Equal(original, SolutionNotationLayout.SeparateStages(original,
             new[] { new SolveStage("센터 정렬", 2), new SolveStage("AlphaCube 3×3", 4) }, 3));
     }
 }
@@ -39,15 +39,17 @@ public class SolutionStageLayoutTests
 public partial class LayerControlTests
 {
     [Theory]
-    [InlineData(3)] [InlineData(4)] [InlineData(5)]
-    public async Task Lbl_phase_blocks_copy_as_a_complete_solution_and_highlight_the_actual_turn(int size)
+    [InlineData(3, SolveMethod.Lbl)] [InlineData(4, SolveMethod.Lbl)] [InlineData(5, SolveMethod.Lbl)]
+    [InlineData(3, SolveMethod.Cfop)] [InlineData(4, SolveMethod.Cfop)] [InlineData(5, SolveMethod.Cfop)]
+    public async Task Teaching_phase_blocks_copy_as_a_complete_solution_and_highlight_the_actual_turn(int size, SolveMethod method)
     {
         var cube = new CubeNxN(size);
         CubeColorScheme.ResetForPlay(cube);
         var green = CubeNotationFrame.GreenFront(cube)!;
         foreach (var move in ScrambleSettings.CreateMoves(24, new Random(680 + size), size))
             cube.RotateLayer(move.Axis, move.Layer, move.Clockwise);
-        var solver = new SolveController(dispatch: action => { action(); return Task.CompletedTask; }) { UseLblMode = true };
+        var solver = new SolveController(dispatch: action => { action(); return Task.CompletedTask; });
+        solver.SetMethod(method);
         solver.SetCubeSize(size);
         solver.RequestSolve("", cube, green);
         await solver.PreparationTask;
@@ -69,9 +71,10 @@ public partial class LayerControlTests
                 string displayed = solution.Text!;
                 int completed = 0;
                 var breaks = displayed.Split("\n\n").Select(block => completed += RubikNotation.Parse(block, size).Count).ToHashSet();
-                foreach (int number in Enumerable.Range(4, 4))
+                foreach (int number in method == SolveMethod.Cfop ? Enumerable.Range(2, 3) : Enumerable.Range(4, 4))
                 {
-                    int i = Array.FindIndex(solver.SolutionStages, stage => stage.Name.StartsWith($"LBL {number}단계"));
+                    string prefix = method == SolveMethod.Cfop ? "CFOP" : "LBL";
+                    int i = Array.FindIndex(solver.SolutionStages, stage => stage.Name.StartsWith($"{prefix} {number}단계"));
                     Assert.True(i > 0);
                     if (solver.SolutionStages[i].EndTurn > solver.SolutionStages[i - 1].EndTurn)
                         Assert.Contains(solver.SolutionStages[i - 1].EndTurn, breaks);

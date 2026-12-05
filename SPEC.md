@@ -35,8 +35,8 @@
 - 보기·줌·숨은 면 펼치기는 물리 배치와 기록을 바꾸지 않는다. 시점 초기화와 큐브 초기화는 서로 다른 동작이다.
 - 스티커 하나를 눌러 편집한다. 센터는 고정이다. 면 전체 재색칠이나 사용자별 특정 칸 보정은 없다.
 - 3×3은 직접 지정한 칸을 누적 제약으로 기억하고 합법적인 전체 조각 배치를 계산한다. 4×4·5×5는 같은 종류 조각의 합법적인 3순환으로 편집한다.
-- 솔버 모드는 `로컬 모델로 풀기`, `LBL 방식으로 풀기`, `기록 역순으로 풀기`. CFOP는 도움말 전용이다.
-- 로컬 모델/LBL의 **풀기**는 계산만 한다. 원래 크기의 C# 큐브에서 검증한 뒤 **처리**로 재생한다. 중지·이전·다음·완료 후에도 전체 수순을 유지한다.
+- 솔버 모드는 `로컬 모델로 풀기`, `LBL 방식으로 풀기`, `CFOP 방식으로 풀기`, `기록 역순으로 풀기`. CFOP는 실제 계산 모드이며 F2L 쌍 맞추기와2-look OLL/PLL을 사용한다.
+- 로컬 모델/LBL/CFOP의 **풀기**는 계산만 한다. 원래 크기의 C# 큐브에서 검증한 뒤 **처리**로 재생한다. 중지·이전·다음·완료 후에도 전체 수순을 유지한다.
 - 횟수는 90° 단위다. `R2`는 두 회전이며 두 회전 동안 같은 기호를 **노란 배경·검은 글자**로 강조한다.
 - Select/점수/Match/Standard Cube/Current Cube/dummy/녹색 기준 체크박스/큐브 위 U·L·F 레이블은 제거된 기능이다. 전역 Space/R/1/2 단축키도 없다.
 - `CubeGame.WinForms`와 `AI/AiSolverService.cs`는 이전 구현 보관용이다. 현재 실행 경로에 넣지 않는다. 외부 대화형 AI/API 키는 필요 없다.
@@ -75,6 +75,7 @@ CubeGame.Avalonia/
   AI/{RubikNotation,CubeNotationFrame,CubeNotationReference,CubeStateCodec,CubeVerifier}.cs
   AI/{CubeAlgorithmTools,CubeColorInput,CubieColorEditor}.cs
   AI/{LocalCubeSolver,LocalModelSetup,LayerByLayerSolver,LblCubeSolver,ReductionSolver}.cs
+  AI/{CfopSolver,CfopCubeSolver,TeachingCubeSolver}.cs
   AI/{SolveController,CubeSolvePanel,SolutionPanelOverlay,SolutionNotationLayout}.cs
   UI/{Overlay,CubeSizePanel,ScramblePanel,ViewPresetPanel,LayerControlPanel}.cs
   UI/{FacePeekPanel,StickerColorPicker,PlaybackBanner,SolvingGuide,SolvingGuideWindow}.cs
@@ -337,7 +338,7 @@ body+flap+외곽 bounds가 영역 밖이면 scale=min(1,areaW/boundsW,areaH/boun
 
 Border BG ARGB245,10,15,29,border65,103,163 1,radius10,padding12. grid Auto/Auto/*.
 
-1. 풀이 방식15 SemiBold,라디오3개13px/min28,그룹 CubeSolveMode. 기본 LocalModel.
+1. 풀이 방식15 SemiBold,라디오4개13px/min28,그룹 CubeSolveMode. LocalModel/LBL/CFOP/History 순서,기본 LocalModel. CFOP는 모델 준비 여부와 관계없이 사용 가능하다.
 2. 필요시 모델 설치 상자(13절). Checking/Ready/다른 모드에서는 숨김.
 3. 풀기/처리/중지34px,열*,8,*,8,*. BG28,75,165 /25,105,65 /135,35,35. History는 역수순 재생 시작/중지,열*,8,80.
 4. 모델·단계11px RGB150,215,220,minheight30.
@@ -346,7 +347,7 @@ Border BG ARGB245,10,15,29,border65,103,163 1,radius10,padding12. grid Auto/Auto
 
 CodeBox는 read-only selectable TextBox,Menlo/Courier New,BG6,11,21,border65,90,130,padding7,5,세로Auto scroll. 해법 Wrap. 현재 토큰 SelectionBrush=Yellow/SelectionForeground=Black,비활성 focus에서도 강조. text는 변한 때만 넣고 turn index가 변할 때 TokenSpan 선택을 갱신한다.
 
-LBL은 **4·5·6·7단계를 포함한 각 단계 수순을 빈 줄로 분리**한다. `SolutionNotationLayout.SeparateLblStages(notation,stages,size)`는 모델 수순을 표시 프레임으로 변환한 뒤 적용한다. stages[i].Name이 `LBL `로 시작하는 i>0마다 stages[i−1].EndTurn을 새 블록 시작 quarter로 모은다. TokenSpans를 순회하면서 첫 토큰 외에는 FirstTurn이 그 경계이면 `\n\n`,아니면 공백 하나를 앞에 넣고 원래 토큰을 그대로 이어 붙인다. 이미 완성된 단계의 중복/0 경계는 빈 블록을 만들지 않는다. half-turn 토큰 중간에는 줄을 나누지 않는다. LBL 경계가 없는 모델/기록/직접 입력은 기존 문자열 그대로다. 4×4·5×5 축소가 앞에 있어도 누적 EndTurn 기준으로 LBL 구간을 정확히 나눈다.
+LBL은 **4·5·6·7단계를 포함한 각 단계 수순을 빈 줄로 분리**하고,CFOP도 네 단계를 같은 방식으로 나눈다. `SolutionNotationLayout.SeparateStages(notation,stages,size)`는 모델 수순을 표시 프레임으로 변환한 뒤 적용한다. stages[i].Name이 `LBL ` 또는 `CFOP `로 시작하는 i>0마다 stages[i−1].EndTurn을 새 블록 시작 quarter로 모은다. TokenSpans를 순회하면서 첫 토큰 외에는 FirstTurn이 그 경계이면 `\n\n`,아니면 공백 하나를 앞에 넣고 원래 토큰을 그대로 이어 붙인다. 이미 완성된 단계의 중복/0 경계는 빈 블록을 만들지 않는다. half-turn 토큰 중간에는 줄을 나누지 않는다. 해당 경계가 없는 모델/기록/직접 입력은 기존 문자열 그대로다. 4×4·5×5 축소가 앞에 있어도 누적 EndTurn 기준으로 마무리 구간을 정확히 나눈다.
 
 수순 본문에는 단계명·숫자·구분선 문자를 넣지 않는다. 위 설명에 `단계별 빈 줄 구분`을 표시하고 복사는 빈 줄을 포함한 회전 기호만 보낸다. 입력 parser가 공백/줄바꿈을 지원하므로 그대로 실행할 수 있다. 노란 강조의 TokenSpan은 **줄바꿈한 최종 표시 문자열**에서 다시 계산한다. 표시 캐시는 원본 notation/크기/프레임뿐 아니라 SolutionStages 배열 변경도 감지한다. 솔버 원본 notation·stage offset·실행 move·커서는 바꾸지 않는다.
 
@@ -496,12 +497,12 @@ interface ILocalCubeSolver {
   Task<LocalSolveResult> SolveAsync(CubeNxN snapshot,
     Func<LocalSolveProgress,Task> progress,CancellationToken cancellationToken);
 }
-enum SolveMethod { LocalModel, Lbl, History }
+enum SolveMethod { LocalModel, Lbl, History, Cfop } // 0,1,2,3. UI에서는 CFOP가 History 앞.
 enum PipelineStep { None, Analysis, Centers, Edges, Parity, MovesGen,
                     Verifying, Ready, Executing, Done, Failed }
 ```
 
-SolveController는 선택 method,model description,status,원본 모델 좌표 SolutionNotation,SolutionStages,quarter count,source reference frame,history stack,requestVersion,CTS를 갖는다. UI 변경은 Dispatcher.UIThread에 전달한다. 테스트는 solver/dispatch를 주입할 수 있다. 요청당 MaxAttempts=1이며 실패 시 자동으로 임의의 다른 해법을 재생하지 않는다.
+SolveController는 선택 method,model description,status,원본 모델 좌표 SolutionNotation,SolutionStages,quarter count,source reference frame,history stack,requestVersion,CTS를 갖는다. UI 변경은 Dispatcher.UIThread에 전달한다. 생성자 선택 인자는 localSolver/dispatch/lblSolver/cfopSolver 순서이고 기본은 LocalCubeSolver/LblCubeSolver/CfopCubeSolver다. UseLblMode/UseCfopMode/UseHistoryMode는 같은 Method를 선택하므로 배타적이다. 요청 시작 때 Method를 고정해 해당 solver와 진행/완료/오류 label을 선택한다. progress의 lbl/cfop는 MovesGen으로 표시한다. 요청당 MaxAttempts=1이며 실패 시 다른 솔버로 바꿔 재생하지 않는다.
 
 ### 10.2 준비 파이프라인
 
@@ -589,7 +590,64 @@ Ub       = R2 U R U R' U' R' U' R' U R'
 
 **MacroSearch:** 현재 Clone+빈 path로 BFS. action은 위 표의 공식 전체다. key가 처음 나오는 상태만 큐에 넣고 goal이면 path를 작업 큐브에 적용한다. visited>600 또는 도달 불가면 오류. 4단계 key는 sides순 위 모서리 U색 여부4bit. 5단계는 Slot0..3 위코너에서 U색의 FaceColors 배열 index 네 문자. 6/7단계는 위 corner/edge의 ColorSet4개를 세미콜론으로 연결한다. 단계마다 보존 조건을 다시 검사한다.
 
-LblCubeSolver는 Task.Run에서 실행한다. N>3이면12절 축소 후 virtual3에 LBL. virtual outer layer±1은 실제±r로,virtual0은 **모든 안쪽 층**으로 확장해 적용한다. stage EndTurn을 확장된 원래 크기 quarter 수로 다시 센다. 최종 작업 큐브 완성과 원본 Clone+전체 수순 완성을 모두 검사한다. 결과 model은 `LBL 7단계 · 모델 없이 계산` / `축소법 N×N + LBL 7단계`,device=`규칙`이다.
+LblCubeSolver와 CfopCubeSolver는 공통 TeachingCubeSolver의 Task.Run 경로를 쓴다. N>3이면12절 축소 후 virtual3에 선택한 마무리를 적용한다. virtual outer layer±1은 실제±r로,virtual0은 **모든 안쪽 층**으로 확장한다. stage EndTurn을 확장된 원래 크기 quarter 수로 다시 센다. 최종 작업 큐브 완성과 원본 Clone+전체 수순 완성을 모두 검사한다. LBL 결과 model은 `LBL 7단계 · 모델 없이 계산` / `축소법 N×N + LBL 7단계`,device=`규칙`이다.
+
+### 11.4 실제 CFOP 솔버
+
+`CfopCubeSolver`는 외부 모델·Python·기록을 쓰지 않는다. `CfopSolver`의 네 단계 결과를 위 공통 경로로 반환한다. description=`CFOP 4단계 · 2-look`,progress stage=cfop. 3×3 결과는 뒤에 `· 모델 없이 계산`,그 이상은 앞에 `축소법 N×N +`를 붙인다. 각 단계를 검증한 뒤 누적 quarter EndTurn과 다음 이름을 기록한다.
+
+| 단계 | 이름 | 검증 |
+|---|---|---|
+| 1 | CFOP 1단계 · Cross · 흰색 십자 | 흰색 아래·녹색 앞,아래 모서리4개 Home |
+| 2 | CFOP 2단계 · F2L · 코너·모서리 네 쌍 | 아래/가운데층 전체 Home |
+| 3 | CFOP 3단계 · OLL · 윗면 방향 (2-look) | F2L 보존,윗면 단색 |
+| 4 | CFOP 4단계 · PLL · 윗층 자리 (2-look) | 원래 크기의 여섯 면 완성 |
+
+Cross는 LayerByLayerSolver.SolveWhiteCross의 방향정렬+CrossTable만 공유한다. LBL의 SolveCorners/SolveMiddle는 호출하지 않는다. 이후 scheme은 현재 센터다.
+
+**F2L 쌍 탐색**:
+
+- slot0..3은 FR/RB/BL/LF. corner위치는 Slot(i,−1),edge위치는 Slot(i,0),Slot 정의는11.1과 같다. 둘 다 Home이면 완료한 쌍이다.
+- 매 slot에서 아직 Home이 아닌 모든 쌍의 bitmask를 만들고,완료한 모든 쌍을 보호한다.
+- 목표 corner의 색은 Down+Sides[i]+Sides[i+1],edge는 두 side색. 실제 위치와 corner의 Down색 방향/edge의 첫 side색 방향을 추출한다.
+- PiecePose=(정수 Position,Marker FaceDir),PairPose=(CornerPose,EdgePose). 이 정보는 고정 조각의 proper orientation을 유일하게 나타낸다.
+- (mask,slot)마다 Lazy cache PairTable. Goal은 `(Slot(i,−1),Down;Slot(i,0),Sides[i])`.
+- action은 U/U'/U2 및 열려 있는 각 slot에 yaw한 `R U R'`, `R U' R'`, `F' U F`, `F' U' F`. 모든 action이 십자·완료한 쌍을 보존하는지 solved3에서 검증한다.
+- Goal부터 **inverse(action)**으로 pose를 이동하는 BFS를 한다. 처음 방문한 before에 (next,원래action)을 저장한다. 각 move는 위치가 해당 layer인 marker의 좌표와 법선을 같이 회전한다.
+- k=popcount(mask)이면 상태 수는 `6·(4+k)²`여야 한다. k1/2/3/4에서150/216/294/384다.
+- 실제 PairPose에서 저장된 action을 적용하며 Goal까지 간다. pose가 table에 없으면 잘못된 상태 오류. 실제 두 조각의 Home을 다시 검사한 뒤 다음 쌍으로 진행한다.
+
+**2-look OLL/PLL**은11.3의 MacroSearch와 같은 BFS(최대600 key)를 쓰되 다음 공식 집합으로 선택한다. U action은 U/U'/U2. 각 탐색 중 cancellation을 검사한다. Nodes는 F2L에서 조회해 실행한 패턴 수와 last-layer BFS dequeue 수다.
+
+```text
+OLL 모서리:
+Line = F R U R' U' F'
+L    = F S R U R' U' S' F'        # f ... f'의 개별층 확장
+Dot  = Line + L
+
+OLL 코너 7공식:
+Sune     = R U R' U R U2 R'
+Antisune = R U2 R' U' R U' R'
+H        = R U R' U R U' R' U R U2 R'
+Pi       = R U2 R2 U' R2 U' R2 U2 R
+U        = R2 D R' U2 R D' R' U2 R'
+T        = R M' U R' U' R' M F R F'
+L        = F' R M' U R' U' R' M F R
+
+PLL 코너:
+A = R' F R' B2 R F' R' B2 R2
+Y = F R U' R' U' R U R' F' R U R' U' R' F R F'
+
+PLL 모서리:
+Ua = R U' R U R U R U' R' U' R2
+Ub = R2 U R U R' U' R' U' R' U R'
+H  = M2 U M2 U2 M2 U M2
+Z  = M' U M2 U M2 U M' U2 M2 U'
+```
+
+OLL은 U+모서리3공식으로 EOkey1111까지,이어서 U+코너7공식으로 위면 완성까지다. key는11.3의 EdgeOrientationKey/CornerOrientationKey. 위 표의 T/L은 r=R M',r'=R' M으로 확장했으므로 사용자 parser가 지원하는 기호만 나온다.
+
+PLL은 U+A/Y로 corner ColorSet key를 탐색해 모든 위 corner Home,이어서4 yaw의 Ua/Ub와 H/Z로 edge ColorSet key를 탐색해 IsSolved까지다. H/Z의 M축은 임의로 문자 yaw하지 않는다. 각 공식은 이미 완성한 F2L을 보존한다. 빈 단계도 stage metadata에 남기되 수순 빈 블록은 생략한다. 전체 공식의 최단 경로나 full OLL57/PLL21 one-look은 보장하지 않는다. 방법 구성 참고: https://www.jperm.net/3x3/cfop 및 /3x3/cfop/ll.
 
 <a id="spec-12"></a>
 
@@ -645,7 +703,7 @@ parity는 inversion 수 mod2. 홀수이면 이 함수에 넣지 않는다. libra
 
 연속 동일 axis block의 각 layer 횟수를 mod4로 합친다. 0이면 삭제,빈 block이면 제거. layer오름차순,1=true1회/2=true2회/3=false1회로 출력한다. 다른 축을 건너 교환하지 않으며 **단계 경계를 넘어 단순화하지 않는다**.
 
-virtual3는 각 면 row/col index[0,N/2,N−1]를 샘플링한다. C# 위치좌표 기준0은 source.layers[N/2]로 매핑한다. AlphaCube 마무리는 outer face만 사용하므로 바깥층으로 바로 재생한다. LBL 방향 맞춤의 virtual middle은 실제 모든 inner layer로 확장한다. 전체 축소+마무리를 원래 N에서 다시 검증한 뒤 반환한다.
+virtual3는 각 면 row/col index[0,N/2,N−1]를 샘플링한다. C# 위치좌표 기준0은 source.layers[N/2]로 매핑한다. AlphaCube 마무리는 outer face만 사용하므로 바깥층으로 바로 재생한다. LBL·CFOP의 virtual middle은 실제 모든 inner layer로 확장한다. 전체 축소+마무리를 원래 N에서 다시 검증한 뒤 반환한다.
 
 <a id="spec-13"></a>
 
@@ -903,13 +961,13 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 5. 7절 native overlays·focus/input/busy 규칙을 연결한다.
 6. 8절 누적 DP와3순환 편집,9절 기록/섞기,14절 JSON/migration을 연결한다.
 7. 10절 준비·fingerprint·version 취소·navigation 상태를 만든다. 먼저 History/직접 입력으로 검증한다.
-8. 11절 LBL,12절 reduction을 구현해 Python 없는 상태에서3~5를 푼다.
+8. 11절 LBL·CFOP,12절 reduction을 구현해 Python 없는 상태에서3~5를 푼다.
 9. 13절 선택 설치/NDJSON worker/AlphaCube를 연결하고 원래 크기의 C# 검증을 반드시 거친다.
 10. 아래 자동·화면 검수와 저장 호환을 통과한 뒤 빌드 실행한다.
 
 ### 16.3 자동 검수 계약
 
-테스트는 기능의 핵심 실패를 독립적으로 확인한다. 현재 suite는 아래 파일들로 나뉘며 **전체220개 통과/실패0/skip0**를 확인했다. 신경망 관련 테스트까지 재현하려면13절의 모델/venv가 준비되어야 한다. 모델 없는 LBL·기하 테스트도 별도로 실행 가능하다. SPEC의 자산 복원 예제도 빈 임시 디렉터리에서 실제 실행해30개 고정 자산의 다운로드·해시 검사와 도움말 본문 원상복원을 확인했다.
+테스트는 기능의 핵심 실패를 독립적으로 확인한다. 현재 suite는 아래 파일들로 나뉘며 **전체232개 통과/실패0/skip0**를 확인했다. 신경망 관련 테스트까지 재현하려면13절의 모델/venv가 준비되어야 한다. 모델 없는 LBL·기하 테스트도 별도로 실행 가능하다. SPEC의 자산 복원 예제도 빈 임시 디렉터리에서 실제 실행해30개 고정 자산의 다운로드·해시 검사와 도움말 본문 원상복원을 확인했다.
 
 | 테스트 영역/파일 | 반드시 확인할 결과 |
 |---|---|
@@ -923,8 +981,9 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 | CubieColorEditorTests | corner/edge/wing센터보존,합법3순환,6색선택,상하단 선호 |
 | FaceInputTests | literal6면 decode그대로,LBL/neural 무기록 풀이,불가능edgeflip 원본유지·솔버거부 |
 | SolverTests | 독립 원본 검증,stale/cancel/실패 큐금지,기록 누적/stop/resume/step,복사·입력·강조 |
-| SolutionStageDisplayTests | LBL4~7단계 빈 줄 구분,half-token 유지,회전 없는 단계 생략,3/4/5 실제 해법 복사·재파싱·완성 검증,녹색기준 변환 후 노란 강조·역방향 이동 |
+| SolutionStageDisplayTests | LBL4~7·CFOP4단계 빈 줄 구분,half-token 유지,회전 없는 단계 생략,3/4/5 실제 해법 복사·재파싱·완성 검증,녹색기준 변환 후 노란 강조·역방향 이동 |
 | LblSolverTests | 무작위3×3 360상태,4/5각20상태,각단계 경계·패리티·최종완성 |
+| CfopSolverTests / CfopControllerTests | 무작위3×3 120상태,4/5각20상태,4단계 경계·패리티·원본보존·취소·불가능flip거부,모델 없는 실제 라디오 선택/계산과4모드 배타성 |
 | LocalModelTests | 실제 AlphaCube checkpoint로 상태 독립풀이·C# 재검증 |
 | LocalModelSetupTests | missing/corrupt/checksum/ready/설치상태 및 UI |
 | ScrambleAndGuideTests / QuickScrambleTests | 횟수1~1000/범위양끝/연속랜덤다름,Quick기록·제약·역재생,포함문서·13그림 |
@@ -953,7 +1012,7 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 - 숨은 면: 시점별3버튼,기본 B가 우측뒤 힌지에 붙음,다른면도 공유모서리,열림/확대 중 gap없음,펼친 칸 클릭이 정확한 실제칸을 편집.
 - 색 입력: 가운데 잠금,3×3 pin을 순서 바꿔 입력해도 합법적 완성,불가능 입력은 그대로 유지,4/5는 center보존.
 - 섞기: 고정20×2→기록40,Quick도 동일,중지하면실제완료분만,History는40quarter 역재생.
-- LBL/local: 풀기는 회전없음,처리 후 노란토큰·단계·회전수 일치,중지/이전/다음/half2회 강조,끝난뒤이전도 가능.
+- LBL/CFOP/local: 풀기는 회전없음,처리 후 노란토큰·단계·회전수 일치,중지/이전/다음/half2회 강조,끝난뒤이전도 가능.
 - 드래그 상하반전·방향키·휠40~250%·텍스트focus에서전역키미처리·재실행별크기저장.
 
 위 검수는 향후 희망 기능 목록이 아니라 현재 동작의 완료 조건이다. 계산과 UI를 바꿀 때 이 문서를 함께 갱신한다.
@@ -1093,6 +1152,8 @@ Sune은 많아야 세 번이면 노란 면이 완성됩니다. 반대 방향 물
 
 LBL과 순서는 같지만 단계를 합쳐 회전 수를 줄입니다. 처음에는 OLL과 PLL을 각각 두 번에 나눠 푸는 **2-look** 방식으로 배웁니다(공식 약 16개). 이후 OLL 57개, PLL 21개를 모두 외우는 **풀 CFOP**로 넘어갑니다.
 
+앱에서는 오른쪽 **CFOP 방식으로 풀기 → 풀기 → 처리**로 실행합니다. 모델이나 Python 설치 없이 **Cross → F2L → OLL → PLL** 네 단계로 계산합니다. F2L은 코너·모서리를 한 쌍씩 맞추며 완성한 쌍을 보존하고, OLL·PLL은 아래의 **2-look** 공식을 사용합니다. 4×4·5×5는 센터·모서리 축소 후 CFOP로 마무리합니다. 단계마다 빈 줄로 구분된 수순을 복사해 직접 입력으로 실행할 수 있습니다. **중지·이전·다음**도 지원하며, 풀 CFOP 전체 공식을 쓰는 최단 수순 솔버는 아닙니다.
+
 ### 1단계 · Cross (십자)
 
 LBL 1단계와 목표가 같습니다([그림](img/lbl-1-cross.svg)). 차이는 관찰 시간 동안 십자 전체를 머릿속에 계획하고 **8수 이내**로 맞추는 것입니다. 큐브를 뒤집지 않고 바로 아랫면에 십자를 만드는 연습을 합니다.
@@ -1191,15 +1252,17 @@ python3 docs/make_cube_svgs.py   # CubeGame 폴더에서 실행, 표준 라이�
 
 여러 번 섞은 기록은 누적됩니다. 고정 20회로 두 번 섞으면 40회의 회전 기록이 남습니다. **큐브 초기화**는 큐브·기록·직접 지정한 색상 조건을 함께 초기화하고, 선택한 보기와 회전 기준을 다시 적용합니다. 녹색 정면은 정면 보기로, 녹색·빨강은 두 면이 함께 보이는 보기로 돌아갑니다. 배율은 100%가 되고 자동 회전은 꺼집니다. 시작할 때도 자동 회전은 꺼져 있어 저장한 각도가 유지됩니다.
 
-### 세 가지 풀이 방식
+### 네 가지 풀이 방식
 
-**로컬 모델로 풀기 / LBL 방식으로 풀기 / 기록 역순으로 풀기** 중 하나를 선택합니다. **LBL 방식으로 풀기**는 모델이나 Python 설치 없이 C#으로 계산합니다. 4×4·5×5도 먼저 축소한 뒤 LBL로 마무리합니다.
+**로컬 모델로 풀기 / LBL 방식으로 풀기 / CFOP 방식으로 풀기 / 기록 역순으로 풀기** 중 하나를 선택합니다. **LBL과 CFOP**는 모델이나 Python 설치 없이 C#으로 계산합니다. 4×4·5×5도 먼저 축소한 뒤 선택한 방식으로 마무리합니다.
 
 **기록 역순으로 풀기**를 선택하면 실행하지 않고 역수순을 먼저 표시합니다. 기록 40회는 단축하지 않은 역수순 40회로 표시합니다. **역수순 재생 시작**을 눌러 실행하세요. 역수순은 기록을 시작하기 전 상태로 되돌립니다.
 
-**로컬 모델과 LBL**은 세 버튼을 사용합니다. **풀기**는 현재 6면 스티커 상태로 해법을 계산해 표시하며 큐브를 돌리지 않습니다. **처리**는 검증된 수순을 실행합니다. **중지**는 계산이나 실행을 멈추며, 진행 중인 한 회전은 마무리합니다. 전체 해법은 계속 남고, **처리**를 다시 누르면 남은 수순을 이어서 실행합니다. 준비 후 큐브를 직접 돌리거나 다시 섞었거나 풀이 방식을 바꿨다면 **풀기**로 해법을 새로 계산하세요. **중지**로 섞기를 멈출 수도 있습니다.
+**로컬 모델·LBL·CFOP**는 세 버튼을 사용합니다. **풀기**는 현재 6면 스티커 상태로 해법을 계산해 표시하며 큐브를 돌리지 않습니다. **처리**는 검증된 수순을 실행합니다. **중지**는 계산이나 실행을 멈추며, 진행 중인 한 회전은 마무리합니다. 전체 해법은 계속 남고, **처리**를 다시 누르면 남은 수순을 이어서 실행합니다. 준비 후 큐브를 직접 돌리거나 다시 섞었거나 풀이 방식을 바꿨다면 **풀기**로 해법을 새로 계산하세요. **중지**로 섞기를 멈출 수도 있습니다.
 
 LBL은 **흰 십자 → 흰 코너 → 2층 모서리 → 노란 십자 → 노란 면 → 노란 코너 자리 → 노란 모서리 자리** 순서입니다. 처음에 흰색 아래·초록색 앞이 되도록 전체 층의 방향을 맞추는 회전도 수순에 포함합니다. 배너에 현재 단계, 실행 순번, 남은 회전 수를 표시합니다. 표시 횟수는 90° 기준이므로 `R2`는 2회입니다. 무작위 3×3 상태 360개에서는 97~217회가 나왔으며 최단 해법은 아닙니다.
+
+CFOP는 **Cross → F2L → OLL → PLL** 네 단계입니다. F2L은 코너와 모서리를 한 쌍씩 맞추며 이미 완성한 쌍을 보존합니다. OLL·PLL은 도움말의 **2-look** 공식을 사용합니다. 두 방식 모두 단계 사이를 빈 줄로 나누고, 복사한 수순에는 회전 기호만 있어 그대로 직접 입력으로 실행할 수 있습니다. 최단 수순은 보장하지 않습니다.
 
 **해법 수순 → 복사**는 전체 수순을 클립보드에 저장하면서 **솔루션 직접 입력**란에도 채웁니다. 입력란의 **붙여넣기** 버튼은 클립보드 텍스트로 입력 내용을 바꿉니다. 입력란에서 `⌘V`(Mac) 또는 `Ctrl+V`도 사용할 수 있습니다. **▶ 실행**을 눌러야 회전하며, **지우기**는 입력란만 비웁니다.
 
@@ -1215,7 +1278,7 @@ LBL은 **흰 십자 → 흰 코너 → 2층 모서리 → 노란 십자 → 노�
 ~~~~markdown
 ## 4×4 · 5×5 축소법
 
-기본은 3×3이며 왼쪽 버튼으로 크기를 바꿉니다. 4×4·5×5의 현재 스티커 상태를 읽어 **센터 → 모서리 짝 → 패리티 → 3×3 마무리** 순서로 풉니다. 로컬 모델은 AlphaCube로, LBL 방식은 7단계 공식으로 마무리합니다. 섞은 이동 기록 없이도 계산합니다.
+기본은 3×3이며 왼쪽 버튼으로 크기를 바꿉니다. 4×4·5×5의 현재 스티커 상태를 읽어 **센터 → 모서리 짝 → 패리티 → 3×3 마무리** 순서로 풉니다. 로컬 모델은 AlphaCube로, LBL은 7단계, CFOP는 4단계 공식으로 마무리합니다. 섞은 이동 기록 없이도 계산합니다.
 
 | 크기 | 스티커 수 | 센터 영역 | 모서리 한 묶음 |
 |---|---|---|---|
@@ -1261,7 +1324,7 @@ LBL은 **흰 십자 → 흰 코너 → 2층 모서리 → 노란 십자 → 노�
 ~~~~markdown
 ## 4단계 · 3×3 마무리
 
-맞춰진 센터 영역을 하나의 센터로, 모서리 묶음을 하나의 모서리로 취급해 가상 3×3 상태를 만듭니다. **로컬 모델로 풀기**는 AlphaCube 신경망으로 마무리합니다. **LBL 방식으로 풀기**는 모델 없이 흰 십자부터 노란 모서리 자리까지 7단계 공식을 적용합니다. LBL 시작의 전체 방향 맞춤에서는 가상 가운데 층 회전을 원래 큐브의 모든 안쪽 층으로 확장합니다.
+맞춰진 센터 영역을 하나의 센터로, 모서리 묶음을 하나의 모서리로 취급해 가상 3×3 상태를 만듭니다. **로컬 모델로 풀기**는 AlphaCube 신경망으로 마무리합니다. **LBL 방식으로 풀기**는 모델 없이 7단계, **CFOP 방식으로 풀기**는 Cross·F2L·OLL·PLL 4단계 공식을 적용합니다. LBL·CFOP의 가상 가운데 층 회전은 원래 큐브의 모든 안쪽 층으로 확장합니다.
 
-이 바깥 면 수순을 실제 4×4·5×5 큐브에 적용합니다. **전체 축소·마무리 수순을 원래 크기의 C# 큐브에서 다시 검증한 뒤** 처리 버튼을 활성화합니다. 완료 표시는 원래 크기의 여섯 면이 모두 단색일 때만 나옵니다.
+변환한 수순을 실제 4×4·5×5 큐브에 적용합니다. **전체 축소·마무리 수순을 원래 크기의 C# 큐브에서 다시 검증한 뒤** 처리 버튼을 활성화합니다. 완료 표시는 원래 크기의 여섯 면이 모두 단색일 때만 나옵니다.
 ~~~~

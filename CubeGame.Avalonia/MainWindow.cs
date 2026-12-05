@@ -287,7 +287,7 @@ public partial class MainWindow : Window
         SyncNotationReference();
         _scrambleQueue = null;
         _scrambleTotal = _scrambleCompleted = 0;
-        string finish = _solver.UseLblMode ? "LBL" : "AlphaCube";
+        string finish = _solver.UseLblMode ? "LBL" : _solver.UseCfopMode ? "CFOP" : "AlphaCube";
         string guide = _solver.UseHistoryMode ? "섞거나 회전하여 이 크기의 새 기록을 만드세요."
             : size == 3 ? $"풀기로 {finish} 해법을 계산하세요." : $"센터 → 모서리 → 패리티 → {finish} 순서로 풉니다.";
         _solver.ReportStatus($"{size}×{size} 선택 · {(loaded ? "저장 상태 불러옴" : "새 큐브")}\n" + guide);

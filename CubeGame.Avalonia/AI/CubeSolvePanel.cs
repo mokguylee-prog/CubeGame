@@ -22,6 +22,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     private readonly Button _setupButton;
     private readonly RadioButton _localMode;
     private readonly RadioButton _lblMode;
+    private readonly RadioButton _cfopMode;
     private readonly RadioButton _historyMode;
     private bool _greenFront;
     private CubeNotationFrame _notationFrame = CubeNotationFrame.Identity;
@@ -76,6 +77,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         controls.Children.Add(Label("풀이 방식", 15, true));
         _localMode = ModeOption("로컬 모델로 풀기", solver.Method == SolveMethod.LocalModel);
         _lblMode = ModeOption("LBL 방식으로 풀기", solver.UseLblMode);
+        _cfopMode = ModeOption("CFOP 방식으로 풀기", solver.UseCfopMode);
         _historyMode = ModeOption("기록 역순으로 풀기", solver.UseHistoryMode);
         _localMode.IsCheckedChanged += (_, _) =>
         {
@@ -88,6 +90,12 @@ public sealed class CubeSolvePanel : ThemeVariantScope
             Refresh();
         };
         ToolTip.SetTip(_lblMode, "모델 설치 없이 LBL 7단계로 풉니다. 4×4·5×5는 축소 후 LBL로 마무리합니다.");
+        _cfopMode.IsCheckedChanged += (_, _) =>
+        {
+            if (_cfopMode.IsChecked == true) _solver.SetMethod(SolveMethod.Cfop);
+            Refresh();
+        };
+        ToolTip.SetTip(_cfopMode, "모델 없이 Cross → F2L 쌍 맞추기 → OLL → PLL로 풉니다. OLL·PLL은 2-look이며 4×4·5×5는 축소 후 마무리합니다.");
         _historyMode.IsCheckedChanged += (_, _) =>
         {
             if (_historyMode.IsChecked == true)
@@ -101,6 +109,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         var modes = new StackPanel();
         modes.Children.Add(_localMode);
         modes.Children.Add(_lblMode);
+        modes.Children.Add(_cfopMode);
         modes.Children.Add(_historyMode);
         controls.Children.Add(modes);
 
@@ -202,7 +211,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         _solutionCode.IsInactiveSelectionHighlightEnabled = true;
         _solutionCode.SelectionBrush = Brushes.Yellow;
         _solutionCode.SelectionForegroundBrush = Brushes.Black;
-        ToolTip.SetTip(_solutionCode, "LBL 단계는 빈 줄로 구분합니다. 회전 기호만 있어 그대로 복사해 실행할 수 있습니다.\n중지·이전·다음·완료 후에도 전체 해법을 유지하며, 현재 기호는 노란 배경·검은 글자로 표시합니다.");
+        ToolTip.SetTip(_solutionCode, "LBL·CFOP 단계는 빈 줄로 구분합니다. 회전 기호만 있어 그대로 복사해 실행할 수 있습니다.\n중지·이전·다음·완료 후에도 전체 해법을 유지하며, 현재 기호는 노란 배경·검은 글자로 표시합니다.");
         Grid.SetRow(_solutionCode, 2);
         solution.Children.Add(_solutionCode);
         _status = Label("", 12);
@@ -246,7 +255,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
             _renderedSize = _solver.CubeSize;
             _renderedFrame = _notationFrame;
             string displayed = _notationFrame.DisplayNotation(_solver.SolutionNotation, _solver.CubeSize);
-            displayed = SolutionNotationLayout.SeparateLblStages(displayed, _solver.SolutionStages, _solver.CubeSize);
+            displayed = SolutionNotationLayout.SeparateStages(displayed, _solver.SolutionStages, _solver.CubeSize);
             _solutionCode.Text = displayed;
             _solutionSpans = RubikNotation.TokenSpans(displayed, _solver.CubeSize);
             _highlightedTurn = int.MinValue;
@@ -260,8 +269,8 @@ public sealed class CubeSolvePanel : ThemeVariantScope
             _solutionCode.SelectionEnd = span.Start + span.Length;
         }
         bool idle = !_solver.IsRunning && !_scrambling && !_turning;
-        _localMode.IsEnabled = _lblMode.IsEnabled = _historyMode.IsEnabled = idle;
-        _solve.IsEnabled = idle && (_solver.UseHistoryMode || _solver.UseLblMode || _setup.IsReady);
+        _localMode.IsEnabled = _lblMode.IsEnabled = _cfopMode.IsEnabled = _historyMode.IsEnabled = idle;
+        _solve.IsEnabled = idle && (_solver.Method != SolveMethod.LocalModel || _setup.IsReady);
         RefreshSetup();
         _process.IsEnabled = idle && _solver.CanProcess;
         _stop.IsEnabled = _solver.IsRunning || _scrambling;
@@ -291,7 +300,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         if (_solutionTitle.Text != title) _solutionTitle.Text = title;
         string note = _solver.IsHistorySolution ? "기록을 줄이지 않고 순서·방향을 반대로"
             : "풀이 시작 시점의 전체 수순";
-        if (_solver.SolutionStages.Any(stage => stage.Name.StartsWith("LBL ", StringComparison.Ordinal)))
+        if (_solver.SolutionStages.Any(stage => SolutionNotationLayout.IsTeachingStage(stage)))
             note += " · 단계별 빈 줄 구분";
         note += _greenFront ? "\n흰색 U · 녹색 F · 빨강 R (보기 기준)" : "\n흰색 U · 주황 F · 녹색 R (보기 기준)";
         if (_solutionNote.Text != note) _solutionNote.Text = note;
@@ -304,6 +313,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         LocalModelState state = _setup.State;
         string solveTip = _solver.UseHistoryMode ? "표시된 역수순을 재생합니다."
             : _solver.UseLblMode ? "모델 없이 LBL 7단계 해법을 계산하여 표시합니다."
+            : _solver.UseCfopMode ? "모델 없이 CFOP 4단계 해법을 계산하여 표시합니다."
             : _setup.IsReady ? "로컬 모델로 해법을 계산하여 표시합니다."
             : state == LocalModelState.Checking ? "모델 파일을 확인하는 중입니다." : "먼저 위에서 모델을 받으세요.";
         if (_solveTip != solveTip)

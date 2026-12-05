@@ -2,7 +2,7 @@
 
 A .NET 9 desktop Rubik's cube game built with Avalonia, with a local pretrained AlphaCube neural solver and a legacy Windows Forms prototype.
 
-현재 앱을 새로 구현하기 위한 상세 명세는 [SPEC.md](SPEC.md)에 있습니다. 화면 좌표와 문구, 큐브·수순 좌표계, 색상 입력 계산, LBL·축소 솔버, 저장 형식, 모델 설치, 도움말 본문, 원본 자산 복원과 검수 기준을 한 문서에 정리했습니다.
+현재 앱을 새로 구현하기 위한 상세 명세는 [SPEC.md](SPEC.md)에 있습니다. 화면 좌표와 문구, 큐브·수순 좌표계, 색상 입력 계산, LBL·CFOP·축소 솔버, 저장 형식, 모델 설치, 도움말 본문, 원본 자산 복원과 검수 기준을 한 문서에 정리했습니다.
 
 ![CubeGame screenshot](screenshots/screenshot.png)
 
@@ -16,7 +16,8 @@ The app starts with a 3×3 cube. Select **3×3 / 4×4 / 5×5** with the buttons 
 - Real-time layer turn animation with ease-in-out
 - AlphaCube small pretrained neural model with CPU / Apple Silicon MPS inference
 - Model-free C# LBL solver, with seven verified teaching phases and phase names during playback
-- 4×4 and 5×5 reduction: centers, edge pairing, parity correction, then an AlphaCube or LBL 3×3 finish
+- Model-free C# CFOP solver: Cross, paired F2L, two-look OLL and PLL; also finishes reduced 4×4/5×5 cubes
+- 4×4 and 5×5 reduction: centers, edge pairing, parity correction, then an AlphaCube, LBL or CFOP 3×3 finish
 - Model moves checked independently in C# before animation
 - Cancellation and stale-result protection; optional move-history restoration
 - Auto-rotation idle animation
@@ -28,7 +29,7 @@ The app starts with a 3×3 cube. Select **3×3 / 4×4 / 5×5** with the buttons 
 
 ## Quick Start
 
-Install .NET SDK 9 to run the app. **LBL 방식으로 풀기** and history mode work without Python, model files, or internet access on all three sizes. For the optional AlphaCube mode, install Python 3.11–3.13. Its model is not stored in this repository (`.ai-venv/` and `.ai-models/` are git-ignored). Prepare it once, either from the app or from a terminal:
+Install .NET SDK 9 to run the app. **LBL 방식으로 풀기**, **CFOP 방식으로 풀기** and history mode work without Python, model files, or internet access on all three sizes. For the optional AlphaCube mode, install Python 3.11–3.13. Its model is not stored in this repository (`.ai-venv/` and `.ai-models/` are git-ignored). Prepare it once, either from the app or from a terminal:
 
 - **In the app:** if the model is missing, the right panel shows a box under **로컬 모델로 풀기** with a download button (see [Local AI solving](#local-ai-solving)).
 - **In a terminal:**
@@ -56,7 +57,7 @@ The current local-model launcher uses `.ai-venv/bin/python` on macOS/Linux.
    - **모델 다운로드 (26.7 MB)** — the Python environment exists but the checkpoint is missing or fails its SHA-256 check. Runs `ai/prepare_model.py --json` and shows a progress bar.
    - **AI 환경 설치 + 모델 다운로드** — `.ai-venv/` is missing. Runs `setup-local-ai.sh` (installs pinned packages such as PyTorch, then downloads the model). This can take several minutes and needs Python 3.11–3.13.
    - While working the button becomes **취소**; after a failure it becomes **다시 시도**. The box disappears once the checkpoint passes its checksum.
-1. Select **로컬 모델로 풀기** at the top of the right panel (the default). **LBL 방식으로 풀기** and **기록 역순으로 풀기** are mutually exclusive alternatives below it.
+1. Select **로컬 모델로 풀기** at the top of the right panel (the default). **LBL 방식으로 풀기**, **CFOP 방식으로 풀기** and **기록 역순으로 풀기** are mutually exclusive alternatives below it.
 2. Scramble or reopen a saved cube, then click **풀기**. Model loading, search, and C# verification produce a displayed solution without turning the cube.
 3. Click **처리** to execute the prepared solution. **중지** stops calculation or pauses execution; the full notation stays visible. After the in-flight turn commits, **처리** resumes only the remaining turns.
 
@@ -72,7 +73,7 @@ Selecting **기록 역순으로 풀기** immediately previews the inverse sequen
 
 The currently processed notation token is marked with bright yellow background and black text, with the display following that token. The highlight stays visible when the solution field is unfocused or playback is paused. The upper **◀ 이전 / 다음 ▶** buttons move one 90° turn backward or forward. Backward executes the inverse of the preceding turn. During automatic playback, a button finishes the in-flight turn before stepping and pausing. Half-turn tokens such as `R2` remain marked across their two quarter turns. You can step backward after completion and use **처리** to continue from the current position. Navigation preserves the original full notation and maintains move history in both directions.
 
-LBL 해법은 4·5·6·7단계를 포함해 각 단계 사이에 **빈 줄**을 넣어 구분합니다. 수순 안에는 회전 기호만 표시하므로 전체를 복사해 직접 입력란에 붙여넣고 그대로 실행할 수 있습니다. 단계가 이미 완성되어 회전이 없으면 빈 블록을 추가하지 않습니다. 현재 기호의 노란색 강조와 이전·다음 이동도 유지됩니다.
+LBL과 CFOP 해법은 각 단계 사이에 **빈 줄**을 넣어 구분합니다. 수순 안에는 회전 기호만 표시하므로 전체를 복사해 직접 입력란에 붙여넣고 그대로 실행할 수 있습니다. 단계가 이미 완성되어 회전이 없으면 빈 블록을 추가하지 않습니다. 현재 기호의 노란색 강조와 이전·다음 이동도 유지됩니다.
 
 Copying **해법 수순** writes the full sequence to the system clipboard and fills **솔루션 직접 입력** on the left. The input panel also has **붙여넣기 / ▶ 실행 / 지우기** buttons. **붙여넣기** replaces the input with clipboard text; normal `⌘V` / `Ctrl+V` remains available inside the field. Pasting does not execute turns until **▶ 실행** is clicked.
 
@@ -83,6 +84,12 @@ Select **LBL 방식으로 풀기**, directly below local-model mode. **풀기** 
 The seven phases match the bundled guide: white cross, white corners, middle edges, yellow cross, yellow face, yellow-corner positions, and yellow-edge positions. At the beginning, whole-cube layer turns put white down and green in front. The cross uses a small piece-pattern search; later phases select beginner insertion, Sune/Antisune, A-perm, and Ua/Ub formulas. Each phase checks its goal and the already completed layers. The original-size cube must pass full replay verification before the solution is offered.
 
 This path is entirely C#, including 4×4/5×5 reduction, and needs neither `.ai-venv` nor `.ai-models`. It does not invoke AlphaCube or use scramble history. The 3×3 test set of 360 random states required 97–217 quarter turns; `R2` counts as two turns. The method is intended to show the layer sequence and does not guarantee a shortest solution. Four-by-four and five-by-five add their reduction turns first.
+
+## CFOP solving without a model
+
+오른쪽 **CFOP 방식으로 풀기 → 풀기 → 처리**로 사용합니다. C#으로 **Cross → F2L → OLL → PLL** 네 단계를 계산하며 Python·모델·회전 기록이 필요 없습니다. F2L은 코너와 모서리를 한 쌍씩 맞추는 패턴 탐색으로 이미 완성한 쌍과 십자를 보존합니다. OLL·PLL은 **2-look** 공식으로 처리합니다. 4×4·5×5도 기존 축소 후 CFOP로 마무리하고, 전체 수순은 원래 크기의 큐브에서 독립 검증합니다.
+
+풀기는 준비만 하며, 처리·중지·이전·다음과 녹색 기준 표기 변환·단계별 빈 줄·회전 기호만 복사하는 동작을 지원합니다. 최단 수순을 보장하지 않습니다. 단계 구성 참고: [J Perm CFOP](https://www.jperm.net/3x3/cfop), [2-look OLL/PLL](https://www.jperm.net/3x3/cfop/ll).
 
 ## Scrambling
 

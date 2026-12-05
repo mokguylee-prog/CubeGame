@@ -30,7 +30,7 @@ public sealed class CubeSizePanel : ThemeVariantScope
                 HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(4, 2),
             };
             button.Click += (_, _) => select(size);
-            ToolTip.SetTip(button, size == 3 ? "기본 3×3 큐브" : $"{size}×{size} 큐브 · 축소법 + AlphaCube / LBL");
+            ToolTip.SetTip(button, size == 3 ? "기본 3×3 큐브" : $"{size}×{size} 큐브 · 축소법 + AlphaCube / LBL / CFOP");
             Grid.SetColumn(button, (size - 3) * 2);
             row.Children.Add(button);
             _sizes.Add(size, button);

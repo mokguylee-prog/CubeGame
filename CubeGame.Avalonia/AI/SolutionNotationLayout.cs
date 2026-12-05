@@ -5,13 +5,16 @@ using System.Text;
 
 namespace CubeGame.Avalonia.AI;
 
-/// <summary>Separates LBL phases using whitespace only, keeping copied moves executable.</summary>
+/// <summary>Separates teaching phases using whitespace only, keeping copied moves executable.</summary>
 internal static class SolutionNotationLayout
 {
-    public static string SeparateLblStages(string notation, IReadOnlyList<SolveStage> stages, int size)
+    public static bool IsTeachingStage(SolveStage stage) => stage.Name.StartsWith("LBL ", StringComparison.Ordinal)
+        || stage.Name.StartsWith("CFOP ", StringComparison.Ordinal);
+
+    public static string SeparateStages(string notation, IReadOnlyList<SolveStage> stages, int size)
     {
         var boundaries = Enumerable.Range(1, Math.Max(0, stages.Count - 1))
-            .Where(i => stages[i].Name.StartsWith("LBL ", StringComparison.Ordinal))
+            .Where(i => IsTeachingStage(stages[i]))
             .Select(i => stages[i - 1].EndTurn).ToHashSet();
         if (boundaries.Count == 0) return notation;
 

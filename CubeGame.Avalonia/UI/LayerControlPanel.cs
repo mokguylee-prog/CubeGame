@@ -18,6 +18,8 @@ public sealed class LayerControlPanel : ThemeVariantScope
     private readonly Action<RubikNotation.Move> _turn;
     private readonly StackPanel _rows = new() { Spacing = 5 };
     private readonly List<Button> _buttons = new();
+    private readonly TextBlock _title;
+    private CubeNotationFrame _frame = CubeNotationFrame.Identity;
     private int _size;
 
     public LayerControlPanel(Action<RubikNotation.Move> turn)
@@ -31,11 +33,12 @@ public sealed class LayerControlPanel : ThemeVariantScope
         RequestedThemeVariant = ThemeVariant.Dark;
         var content = new StackPanel { Spacing = 5 };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        header.Children.Add(new TextBlock
+        _title = new TextBlock
         {
             Text = "층 회전 · 고정면 기준", Foreground = Brushes.White, FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center,
-        });
+        };
+        header.Children.Add(_title);
         var reverseHint = new TextBlock
         {
             Text = "우클릭: 역방향", Foreground = Brushes.White, FontSize = 10,
@@ -52,6 +55,12 @@ public sealed class LayerControlPanel : ThemeVariantScope
             BorderBrush = new SolidColorBrush(Color.FromRgb(60, 90, 135)), BorderThickness = new Thickness(1),
         };
         Refresh(3, false);
+    }
+
+    public void SetNotationReference(CubeNotationFrame frame, bool greenFront)
+    {
+        _frame = frame;
+        _title.Text = greenFront ? "층 회전 · 녹색 정면 기준" : "층 회전 · 고정면 기준";
     }
 
     public void Refresh(int size, bool busy)
@@ -85,18 +94,18 @@ public sealed class LayerControlPanel : ThemeVariantScope
                         var properties = e.GetCurrentPoint(button).Properties;
                         if (properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed)
                         {
-                            _turn(move with { Clockwise = !move.Clockwise });
+                            _turn(_frame.ToModel(move with { Clockwise = !move.Clockwise }));
                             e.Handled = true;
                         }
                         else if (properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
                         {
                             // A right+left chord has already turned on the right press.
                             if (!properties.IsRightButtonPressed)
-                                _turn(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? move with { Clockwise = !move.Clockwise } : move);
+                                _turn(_frame.ToModel(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? move with { Clockwise = !move.Clockwise } : move));
                             e.Handled = true;
                         }
                     }, RoutingStrategies.Tunnel);
-                    button.Click += (_, _) => _turn(move); // Keyboard/accessibility activation.
+                    button.Click += (_, _) => _turn(_frame.ToModel(move)); // Keyboard/accessibility activation.
                     Grid.SetColumn(button, index);
                     row.Children.Add(button);
                     _buttons.Add(button);

@@ -64,7 +64,7 @@ The worker receives all 54, 96, or 150 stickers for the selected size. For 3×3,
 
 Selecting **기록 역순으로 풀기** immediately previews the inverse sequence without moving the cube. Click **역수순 재생 시작** separately to execute it. Each committed turn is recorded; repeated scrambles keep the existing records. Two fixed 20-turn scrambles therefore expose 40 inverse quarter turns, including inner layers on 4×4 and 5×5. Inverse playback consumes one record per completed turn, so stopping and previewing again retains the correct remaining sequence. Records are kept for the current app session; **Reset cube** or changing cube size clears them. Each size has a separate saved cube state. Restoration returns to the state where recording began, which need not be solved. The original `AiSolverService.cs` remains as legacy code and is not called by the default local-model flow.
 
-**큐브 현재 상태 코드** shows all six faces and updates after every completed layer turn, scramble, reset, and saved-state load. Its **복사** button copies the six lines, using `U/D/L/R/B/F` for faces, `W/Y/O/R/B/G` for colors, and `|` between rows. Viewing the cube from another angle does not change this fixed-face encoding.
+**큐브 현재 상태 코드** shows all six faces and updates after every completed layer turn, scramble, reset, and saved-state load. Its **복사** button copies the six lines, using `U/D/L/R/B/F` for faces, `W/Y/O/R/B/G` for colors, and `|` between rows. It follows the selected notation reference; camera movement does not change that reference.
 
 **해법 수순** has its own selectable, scrollable text field and copy button. Stopping or completing playback keeps the full sequence for the state at the start of that solve; progress and stop messages appear below it. Starting a new local solve or resetting the cube clears the old sequence.
 
@@ -123,7 +123,9 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 
 시점 버튼은 **시점 초기화 / 녹색 정면 / 녹색 왼쪽 · 빨강 오른쪽** 세 가지입니다. 녹색 정면은 기울이지 않고 녹색 면을 정면 중앙에서 보며 흰색이 위를 향합니다. 녹색·빨강은 기존 기본 각도와 같은 기울기로 녹색이 왼쪽, 빨강이 오른쪽에 보입니다. 현재 센터색을 기준으로 방향을 계산하므로 큐브 전체 방향이 바뀐 뒤에도 해당 색을 찾아 보여 줍니다. 세 버튼 모두 색상·직접 지정 조건·배율·해법·회전 기록을 유지하고 자동 보기 회전을 멈춥니다. 기존 dummy 자리는 이 시점 기능으로 교체했습니다. 옛 Standard/Current 전환과 Select 점수 기능, 전역 Space/R/1/2 단축키는 제거된 상태입니다.
 
-큐브 위의 U·L·F 시계방향 안내 레이블은 제거했습니다. 층 회전은 왼쪽의 고정면 기준 버튼으로 조작합니다.
+큐브 위의 U·L·F 시계방향 안내 레이블은 제거했습니다. 층 회전은 왼쪽의 버튼으로 조작합니다.
+
+풀이 패널의 **녹색 정면 기준** 체크박스를 켜면 **흰색 U · 녹색 F · 빨강 R**을 기준으로 사용합니다. 층 회전 버튼, 현재 상태 코드, 해법 표시·복사, 직접 입력이 모두 이 기준을 따릅니다. 예를 들어 기본 배치에서 계산된 `R U R'`은 녹색 기준에서 `F U F'`로 표시됩니다. 실물 큐브도 흰색을 위·녹색을 앞에 두고 표시된 수순을 진행하세요. 안쪽 층, 역회전, 180도 회전도 변환하며 재생 중 센터가 움직여도 수순 시작 기준을 유지합니다. 체크를 해제하면 기존 고정면 기준을 사용합니다. 준비된 수순과 큐브 색상은 유지하고, 입력창에 이미 있는 유효한 수순도 같은 회전을 뜻하도록 변환합니다. 계산·회전 중에는 기준 변경을 잠시 막으며, 선택한 기준은 큐브 상태와 함께 저장됩니다. 센터색이 섞여 새 기준을 판별할 수 없는 경우에는 센터 정렬 후 선택합니다.
 
 **안 보이는 면 펼쳐 보기:** 현재 시점에서 숨은 세 면에 맞춰 버튼 이름과 대상이 바뀝니다. 오른쪽 면이 보이면 **왼쪽 버튼은 왼쪽 면 L, 오른쪽 버튼은 뒷면 B**를 엽니다. 왼쪽 면이 보이면 **왼쪽 버튼은 뒷면 B, 오른쪽 버튼은 오른쪽 면 R**을 엽니다. 위·아래 버튼도 안 보이는 반대쪽 면만 표시합니다. 뒷쪽에서 볼 때는 실제 안 보이는 고정 면 이름(F 등)을 표시합니다.
 

@@ -8,6 +8,7 @@ namespace CubeGame.Avalonia.Scene;
 /// <summary>Standard colors and the legal orientation used only when resetting the cube.</summary>
 public static class CubeColorScheme
 {
+    public readonly record struct Frame(Vector3 Front, Vector3 Up, Vector3 Right);
     public readonly record struct Choice(string Name, char Code, Color Color);
 
     public static IReadOnlyList<Choice> Choices { get; } = Array.AsReadOnly(new[]
@@ -25,6 +26,43 @@ public static class CubeColorScheme
     {
         cube.Reset();
         foreach (int layer in cube.Layers) cube.RotateLayer(LayerAxis.Y, layer, false);
+    }
+
+    public static bool TryGetGreenFrame(CubeNxN cube, out Frame frame)
+    {
+        frame = default;
+        var green = CenterNormal(cube, 'G'); var white = CenterNormal(cube, 'W'); var red = CenterNormal(cube, 'R');
+        if (green is not { } front || white is not { } up || red is not { } right ||
+            (Vector3.Cross(right, up) + front).Length > 0.001f || Math.Abs(Vector3.Dot(front, up)) > 0.001f)
+            return false;
+        frame = new(front, up, right);
+        return true;
+    }
+
+    private static Vector3? CenterNormal(CubeNxN cube, char code)
+    {
+        var color = Choices.Single(c => c.Code == code).Color;
+        foreach (var face in Enum.GetValues<FaceDir>())
+        {
+            var normal = face switch
+            {
+                FaceDir.Right => Vector3.UnitX, FaceDir.Left => -Vector3.UnitX,
+                FaceDir.Up => Vector3.UnitY, FaceDir.Down => -Vector3.UnitY,
+                FaceDir.Front => -Vector3.UnitZ, _ => Vector3.UnitZ,
+            };
+            if (cube.Size % 2 == 1)
+            {
+                var center = cube[(int)normal.X * cube.Radius, (int)normal.Y * cube.Radius, (int)normal.Z * cube.Radius];
+                if (center.FaceColors[(int)face] == color) return normal;
+            }
+            else
+            {
+                var centers = cube.AllCubies.Where(c => c.FaceColors.Count(value => value.A != 0) == 1)
+                    .Select(c => c.FaceColors[(int)face]).Where(value => value.A != 0).ToArray();
+                if (centers.Length > 0 && centers.All(value => value == color)) return normal;
+            }
+        }
+        return null;
     }
 
     /// <summary>Align uniform center groups by proper whole-cube turns; retain all piece arrangements.</summary>

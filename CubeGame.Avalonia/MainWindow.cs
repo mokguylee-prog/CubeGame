@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly Overlay _overlay = new();
     private readonly SolveController _solver = new();   // ← AI 풀기 전담
     private readonly CubeColorInput _colorInput = new();
+    private readonly CubeNotationReference _notationReference = new();
     private readonly LocalModelSetup _modelSetup = new(); // 저장소에 없는 로컬 모델 확인·다운로드
     private LayerTurnAnimation? _turn;
     private Queue<(LayerAxis Axis, int Layer, bool Clockwise)>? _scrambleQueue;
@@ -74,7 +75,7 @@ public partial class MainWindow : Window
         catch { /* 아이콘 로드 실패 시 무시 */ }
 
         CubeColorScheme.ResetForPlay(_cube);
-        CubeStateStore.Load(_cube, _renderer, colorInput: _colorInput);
+        CubeStateStore.Load(_cube, _renderer, colorInput: _colorInput, notationReference: _notationReference);
 
         // ── 레이아웃: CubeView + 수순 입력 + 오른쪽 풀이 패널 ─────────
         _cubeView = new CubeView(this);
@@ -119,7 +120,7 @@ public partial class MainWindow : Window
         grid.Children.Add(_zoomLabel);
         grid.Children.Add(CreateSolutionButtons());
         _solverPanel = new CubeSolvePanel(_solver, _modelSetup, AiSolve, ProcessSolution, StopWork,
-            CopyToClipboardAsync, CopySolutionToClipboardAsync);
+            CopyToClipboardAsync, CopySolutionToClipboardAsync, ChangeNotationReference);
         _ = _modelSetup.CheckAsync();
         _solverPanel.UpdateStateCode(CubeStateCodec.Describe(_cube));
         grid.Children.Add(_solverPanel);
@@ -135,6 +136,7 @@ public partial class MainWindow : Window
                 RotateLayer(move.Axis, move.Layer, move.Clockwise);
         });
         grid.Children.Add(_layerPanel);
+        SyncNotationReference();
         var help = new Button
         {
             Content = "해법 도움말 · LBL / CFOP / 축소법 (H)", FontSize = 13,
@@ -264,12 +266,14 @@ public partial class MainWindow : Window
         _cube = new CubeNxN(size);
         CubeColorScheme.ResetForPlay(_cube);
         _renderer.ResetView();
-        bool loaded = CubeStateStore.Load(_cube, _renderer, colorInput: _colorInput);
+        bool loaded = CubeStateStore.Load(_cube, _renderer, colorInput: _colorInput, notationReference: _notationReference);
         if (size > 3)
         {
             CubeColorScheme.AlignForPlay(_cube);
             _renderer.ResetViewAngle();
         }
+        _notationReference.RefreshForCube(_cube);
+        SyncNotationReference();
         _scrambleQueue = null;
         _scrambleTotal = _scrambleCompleted = 0;
         string finish = _solver.UseLblMode ? "LBL" : "AlphaCube";
@@ -290,6 +294,8 @@ public partial class MainWindow : Window
         _solver.Reset();          // AI 풀기 상태 초기화
         _colorInput.Clear();
         CubeColorScheme.ResetForPlay(_cube); // Physical reference: white U, orange F, green R.
+        _notationReference.RefreshForCube(_cube);
+        SyncNotationReference();
         _renderer.ResetView();
         if (_game.AutoRotate) _game.ToggleAutoRotate();
         SaveCubeState();
@@ -367,7 +373,8 @@ public partial class MainWindow : Window
             return;
         }
         _renderer.ClosePeek();
-        _solver.RequestSolve(CubeStateCodec.Describe(_cube), _cube);
+        _solver.RequestSolve(CubeStateCodec.Describe(_cube), _cube,
+            _notationReference.Enabled ? _notationReference.GreenFrame : null);
     }
 
     private void ProcessSolution()
@@ -387,7 +394,8 @@ public partial class MainWindow : Window
             _solver.ReportStatus("수동 회전이나 섞기가 끝난 후 수순을 이동하세요.");
             return;
         }
-        _solver.RequestPlaybackStep(direction, _cube);
+        _solver.RequestPlaybackStep(direction, _cube,
+            _notationReference.Enabled ? _notationReference.GreenFrame : null);
     }
 
     // ── 클립보드 복사 ────────────────────────────────────────────────────
@@ -477,7 +485,13 @@ public partial class MainWindow : Window
             return;
         }
         var text = _solutionBox?.Text ?? "";
-        _solver.QueueFromNotation(text, _cube);
+        if (!_notationReference.ActiveFrame.TryModelNotation(text, _cube.Size, out var modelNotation, out string error))
+        {
+            _solver.SolutionStatus = $"❌ {error}";
+            return;
+        }
+        _solver.QueueFromNotation(modelNotation, _cube,
+            _notationReference.Enabled ? _notationReference.GreenFrame : null);
     }
 
     // ── 솔루션 입력 지우기 ──────────────────────────────────────────────
@@ -490,9 +504,42 @@ public partial class MainWindow : Window
     // ── 저장 ────────────────────────────────────────────────────────────
     private void SaveCubeState()
     {
-        _solverPanel?.UpdateStateCode(CubeStateCodec.Describe(_cube));
-        CubeStateStore.Save(_cube, _renderer, colorInput: _colorInput);
+        UpdateDisplayedState();
+        CubeStateStore.Save(_cube, _renderer, colorInput: _colorInput, notationReference: _notationReference);
     }
+
+    private void ChangeNotationReference(bool enabled)
+    {
+        var previous = _notationReference.ActiveFrame;
+        if (_solver.IsRunning || _scrambling || _turn is not null || _cubeView.IsColorPickerOpen)
+        { SyncNotationReference(); return; }
+        if (!_notationReference.SetEnabled(enabled, _cube, _solver.SolutionReferenceFrame))
+        {
+            _solver.ReportStatus("센터색이 섞여 기준을 정할 수 없습니다. 센터 정렬 후 녹색 정면 기준을 선택하세요.");
+            SyncNotationReference();
+            return;
+        }
+        // Preserve the meaning of an already entered/copied sequence when changing its notation.
+        if (_solutionBox is not null && previous.TryModelNotation(_solutionBox.Text ?? "", _cube.Size, out var model, out _))
+            _solutionBox.Text = _notationReference.ActiveFrame.DisplayNotation(model, _cube.Size);
+        SyncNotationReference();
+        SaveCubeState();
+    }
+
+    private void SyncNotationReference()
+    {
+        var frame = _notationReference.ActiveFrame;
+        _solverPanel?.SetNotationReference(frame, _notationReference.Enabled);
+        _layerPanel?.SetNotationReference(frame, _notationReference.Enabled);
+        if (_solutionBox is not null)
+            ToolTip.SetTip(_solutionBox, _notationReference.Enabled
+                ? "흰색 위(U) · 녹색 앞(F) · 빨강 오른쪽(R) 기준으로 수순을 입력하세요."
+                : "층 회전 버튼과 같은 고정면 기준으로 수순을 입력하세요.");
+        UpdateDisplayedState();
+    }
+
+    private void UpdateDisplayedState() => _solverPanel?.UpdateStateCode(CubeStateCodec.Describe(
+        _notationReference.Enabled ? _notationReference.ActiveFrame.Reorient(_cube) : _cube));
 
     // ════════════════════════════════════════════════════════════════════
     //  렌더링 + 게임 루프

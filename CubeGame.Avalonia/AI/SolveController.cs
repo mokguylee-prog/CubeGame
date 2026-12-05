@@ -88,6 +88,8 @@ public class SolveController
     public string LastResponse { get; private set; } = "";
     // Keep the verified move sequence independent of progress, stop, and completion messages.
     public string SolutionNotation { get; private set; } = "";
+    // Freeze the holding reference at the source state, even if playback later moves centers.
+    public CubeNotationFrame? SolutionReferenceFrame { get; private set; }
     public int SolutionTurnCount { get; private set; }
     public bool IsHistorySolution { get; private set; }
 
@@ -177,6 +179,7 @@ public class SolveController
     {
         if (IsRunning) return;
         _playback = null;
+        SolutionReferenceFrame = null;
         SolutionStages = Array.Empty<SolveStage>();
         SolutionNotation = RubikNotation.ToNotationString(_moveHistory.Select(move =>
             new RubikNotation.Move(move.Axis, move.Layer, !move.Clockwise)), CubeSize);
@@ -191,11 +194,11 @@ public class SolveController
 
     public void ReportStatus(string message) => LastResponse = StatusMessage = message;
 
-    public void RequestSolve(string cubeStateDesc, CubeNxN? cube = null)
+    public void RequestSolve(string cubeStateDesc, CubeNxN? cube = null, CubeNotationFrame? referenceFrame = null)
     {
         if (IsRunning) return;
         if (cube is not null && cube.Size != CubeSize) SetCubeSize(cube.Size);
-        if (UseHistoryMode) { StartHistoryMode(cube); return; }
+        if (UseHistoryMode) { StartHistoryMode(cube, referenceFrame); return; }
         _playback = null;
         if (cube is null)
         {
@@ -205,6 +208,10 @@ public class SolveController
         }
         if (CubeVerifier.IsSolved(cube))
         {
+            SolutionNotation = "";
+            SolutionReferenceFrame = null;
+            SolutionTurnCount = 0;
+            SolutionStages = Array.Empty<SolveStage>();
             Step = PipelineStep.Done;
             ReportStatus("✅ 이미 여섯 면이 완성되어 있습니다.");
             return;
@@ -226,6 +233,7 @@ public class SolveController
         _cts = source;
         long version = ++_requestVersion;
         SolutionNotation = "";
+        SolutionReferenceFrame = referenceFrame ?? CubeNotationFrame.GreenFront(snapshot);
         SolutionStages = Array.Empty<SolveStage>();
         SolutionTurnCount = 0;
         IsHistorySolution = false;
@@ -237,7 +245,7 @@ public class SolveController
         PreparationTask = RunLocalPipelineAsync(snapshot, cube, source, version, lbl);
     }
 
-    private void StartHistoryMode(CubeNxN? cube)
+    private void StartHistoryMode(CubeNxN? cube, CubeNotationFrame? referenceFrame)
     {
         if (cube is not null && _playback is { History: true, TurnInFlight: false } existing && existing.Position < existing.Moves.Length)
         { ProcessSolution(cube); return; }
@@ -247,6 +255,7 @@ public class SolveController
             return;
         }
         var moves = _moveHistory.Select(move => new RubikNotation.Move(move.Axis, move.Layer, !move.Clockwise)).ToArray();
+        SolutionReferenceFrame = referenceFrame ?? (cube is null ? null : CubeNotationFrame.GreenFront(cube));
         _playback = new PlaybackState(moves, cube is null ? "" : CubeStateCodec.Fingerprint(cube), "기록 복원", false, history: true)
             { AutoPlay = true, Started = true };
         SolutionNotation = RubikNotation.ToNotationString(moves, CubeSize);
@@ -368,11 +377,12 @@ public class SolveController
         return true;
     }
 
-    public bool RequestPlaybackStep(int direction, CubeNxN cube)
+    public bool RequestPlaybackStep(int direction, CubeNxN cube, CubeNotationFrame? referenceFrame = null)
     {
         if (direction is not (-1 or 1)) throw new ArgumentOutOfRangeException(nameof(direction));
         if (_playback is null && !IsRunning && IsHistorySolution && HasHistory)
         {
+            SolutionReferenceFrame = referenceFrame ?? CubeNotationFrame.GreenFront(cube);
             var moves = _moveHistory.Select(move => new RubikNotation.Move(move.Axis, move.Layer, !move.Clockwise));
             _playback = new PlaybackState(moves, CubeStateCodec.Fingerprint(cube), "기록 복원", false, history: true);
         }
@@ -449,7 +459,7 @@ public class SolveController
             : "풀이를 중지했습니다. 계산된 전체 해법은 위에 남아 있습니다.");
     }
 
-    public void QueueFromNotation(string notation, CubeNxN? cube)
+    public void QueueFromNotation(string notation, CubeNxN? cube, CubeNotationFrame? referenceFrame = null)
     {
         if (IsRunning)
         {
@@ -462,6 +472,7 @@ public class SolveController
             return;
         }
         bool verified = cube is not null && CubeVerifier.VerifySolution(cube, moves);
+        SolutionReferenceFrame = referenceFrame ?? (cube is null ? null : CubeNotationFrame.GreenFront(cube));
         _playback = new PlaybackState(moves, cube is null ? "" : CubeStateCodec.Fingerprint(cube), "입력 수순", false)
             { AutoPlay = true, Started = true };
         SolutionStages = Array.Empty<SolveStage>();
@@ -481,6 +492,7 @@ public class SolveController
         ++_requestVersion;
         _cts?.Cancel();
         _playback = null;
+        SolutionReferenceFrame = null;
         if (clearHistory) _moveHistory.Clear();
         Step = PipelineStep.None;
         Attempt = 0;

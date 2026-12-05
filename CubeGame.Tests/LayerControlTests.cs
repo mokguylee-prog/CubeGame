@@ -24,6 +24,90 @@ public sealed class LayerControlTestSession : IDisposable
 
 public class LayerControlTests(LayerControlTestSession session) : IClassFixture<LayerControlTestSession>
 {
+    [Theory]
+    [InlineData(3)] [InlineData(4)] [InlineData(5)]
+    public Task Green_reference_buttons_send_actual_matching_slices_and_reverse_turns(int size) => session.Session.Dispatch(() =>
+    {
+        var cube = new CubeNxN(size); CubeColorScheme.ResetForPlay(cube);
+        var frame = CubeNotationFrame.GreenFront(cube)!;
+        var selected = new List<RubikNotation.Move>();
+        var panel = new LayerControlPanel(selected.Add) { Margin = default };
+        panel.Refresh(size, false); panel.SetNotationReference(frame, true);
+        using var host = new TestHost(panel);
+        var window = host.Window;
+        try
+        {
+            var buttons = panel.GetVisualDescendants().OfType<Button>().ToArray();
+            Assert.Equal(3 * size, buttons.Length);
+            foreach (var button in buttons)
+            {
+                var displayed = Assert.Single(RubikNotation.Parse((string)button.Content!, size));
+                var point = ButtonCenter(button, window);
+                window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+                Assert.Equal(frame.ToModel(displayed), selected.Last());
+                window.MouseDown(point, MouseButton.Right); window.MouseUp(point, MouseButton.Right);
+                Assert.Equal(frame.ToModel(displayed with { Clockwise = !displayed.Clockwise }), selected.Last());
+            }
+            Assert.Equal(6 * size, selected.Count);
+            panel.SetNotationReference(CubeNotationFrame.Identity, false);
+            var front = buttons.Single(b => Equals(b.Content, "F"));
+            window.MouseDown(ButtonCenter(front, window), MouseButton.Left);
+            window.MouseUp(ButtonCenter(front, window), MouseButton.Left);
+            Assert.Equal(RubikNotation.Parse("F", size)[0], selected.Last());
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Green_checkbox_translates_visible_and_copied_solution_and_keeps_yellow_half_turn_highlights() => session.Session.Dispatch(() =>
+    {
+        var cube = new CubeNxN(); CubeColorScheme.ResetForPlay(cube);
+        var solver = new SolveController(); solver.QueueFromNotation("R2' M F'", cube); solver.StopSolving();
+        var reference = new CubeNotationReference();
+        CubeSolvePanel? panel = null; string? copied = null;
+        panel = new CubeSolvePanel(solver, new LocalModelSetup(), () => { }, () => { }, () => { },
+            _ => Task.FromResult(true), text => { copied = text; return Task.FromResult(true); }, enabled =>
+            {
+                Assert.True(reference.SetEnabled(enabled, cube, solver.SolutionReferenceFrame));
+                panel!.SetNotationReference(reference.ActiveFrame, reference.Enabled);
+            });
+        panel.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left;
+        panel.Margin = default;
+        using var host = new TestHost(panel, 900);
+        var window = host.Window;
+        try
+        {
+            window.UpdateLayout();
+            var checkbox = panel.GetVisualDescendants().OfType<CheckBox>().Single();
+            // Native pointer activation is checked in the running app; test the panel's change event here.
+            checkbox.IsChecked = true;
+            Assert.True(reference.Enabled);
+            var solution = panel.GetVisualDescendants().OfType<TextBox>().Single(t => t.Text == "F2' S' L'");
+            var copyButtons = panel.GetVisualDescendants().OfType<Button>().Where(b => Equals(b.Content, "복사")).ToArray();
+            var copySolution = copyButtons.Last();
+            copySolution.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(solution.Text, copied);
+            Assert.Equal("R2' M F'", solver.SolutionNotation);
+            Assert.True(solver.RequestPlaybackStep(1, cube, reference.GreenFrame));
+            Assert.True(solver.TryDequeueNext(out var axis, out int layer, out bool cw));
+            panel.Refresh(); Assert.False(checkbox.IsEnabled);
+            Assert.Equal("F2'", solution.SelectedText);
+            Assert.Equal(global::Avalonia.Media.Brushes.Yellow, solution.SelectionBrush);
+            cube.RotateLayer(axis, layer, cw); solver.NotifyPlaybackTurnCommitted(cube);
+            Assert.True(solver.RequestPlaybackStep(1, cube, reference.GreenFrame));
+            Assert.True(solver.TryDequeueNext(out _, out _, out _));
+            panel.Refresh(); Assert.Equal("F2'", solution.SelectedText);
+            solver.StopSolving();
+            // Finish the in-flight turn, then switch notation without losing the prepared sequence.
+            var second = RubikNotation.Parse("R'")[0]; cube.RotateLayer(second.Axis, second.Layer, second.Clockwise);
+            solver.NotifyPlaybackTurnCommitted(cube); panel.Refresh();
+            Assert.True(checkbox.IsEnabled);
+            checkbox.IsChecked = false;
+            Assert.False(reference.Enabled); Assert.Equal(solver.SolutionNotation, solution.Text);
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
     [Fact]
     public Task Three_view_preset_buttons_apply_their_requested_view_without_changing_colors() => session.Session.Dispatch(() =>
     {
@@ -430,10 +514,10 @@ public class LayerControlTests(LayerControlTestSession session) : IClassFixture<
     {
         public Window Window { get; }
 
-        public TestHost(Control content)
+        public TestHost(Control content, int height = 170)
         {
             if (Application.Current!.Styles.Count == 0) Application.Current.Styles.Add(new FluentTheme());
-            Window = new Window { Content = content, Width = 300, Height = 170 };
+            Window = new Window { Content = content, Width = 300, Height = height };
             Window.Show();
             Window.UpdateLayout();
         }

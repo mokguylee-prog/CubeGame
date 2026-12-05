@@ -22,13 +22,15 @@ public static class CubeStateStore
         return Path.Combine(dir, size == 3 ? "cube-state.json" : $"cube-state-{size}.json");
     }
 
-    public static void Save(CubeNxN cube, CubeRenderer renderer, string? directory = null, CubeColorInput? colorInput = null)
+    public static void Save(CubeNxN cube, CubeRenderer renderer, string? directory = null, CubeColorInput? colorInput = null,
+        CubeNotationReference? notationReference = null)
     {
         var data = new CubeSaveData
         {
             Size = cube.Size,
             ReferenceVersion = 1,
             View = renderer.CaptureView(),
+            GreenNotationFrame = notationReference?.Capture(),
             Cubies = cube.AllCubies.Select(CubieSaveData.FromCubie).ToList(),
             ConfirmedStickers = colorInput?.Confirmed.Select(s => new StickerSaveData
                 { X = s.X, Y = s.Y, Z = s.Z, Face = s.Face, Color = s.Color.ToUInt32() }).ToList() ?? []
@@ -37,7 +39,8 @@ public static class CubeStateStore
         File.WriteAllText(SavePath(cube.Size, directory), JsonSerializer.Serialize(data, Options));
     }
 
-    public static bool Load(CubeNxN cube, CubeRenderer renderer, string? directory = null, CubeColorInput? colorInput = null)
+    public static bool Load(CubeNxN cube, CubeRenderer renderer, string? directory = null, CubeColorInput? colorInput = null,
+        CubeNotationReference? notationReference = null)
     {
         colorInput?.Clear();
         if (!File.Exists(SavePath(cube.Size, directory))) return false;
@@ -50,6 +53,11 @@ public static class CubeStateStore
 
             cube.Restore(data.Cubies.Select(c => c.ToCubie()));
             renderer.RestoreView(data.View);
+            if (notationReference is not null)
+            {
+                try { notationReference.Restore(data.GreenNotationFrame); }
+                catch (ArgumentException) { notationReference.Restore(null); }
+            }
             if (colorInput is not null)
             {
                 try { colorInput.Restore(cube, data.ConfirmedStickers.Select(s =>
@@ -75,6 +83,7 @@ public static class CubeStateStore
         public int ReferenceVersion { get; set; }
         public int Size { get; set; } = 3;
         public ViewState? View { get; set; }
+        public int[]? GreenNotationFrame { get; set; }
         public List<CubieSaveData> Cubies { get; set; } = [];
         public List<StickerSaveData> ConfirmedStickers { get; set; } = [];
     }

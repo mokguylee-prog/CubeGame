@@ -27,6 +27,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     private CubeNotationFrame _notationFrame = CubeNotationFrame.Identity;
     private CubeNotationFrame? _renderedFrame;
     private string? _renderedNotation;
+    private SolveStage[]? _renderedStages;
     private int _renderedSize;
     private readonly Button _solve;
     private readonly Button _process;
@@ -201,7 +202,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         _solutionCode.IsInactiveSelectionHighlightEnabled = true;
         _solutionCode.SelectionBrush = Brushes.Yellow;
         _solutionCode.SelectionForegroundBrush = Brushes.Black;
-        ToolTip.SetTip(_solutionCode, "중지·이전·다음·완료 후에도 전체 해법을 유지합니다. 현재 처리하는 기호는 노란 배경·검은 글자로 표시합니다.");
+        ToolTip.SetTip(_solutionCode, "LBL 단계는 빈 줄로 구분합니다. 회전 기호만 있어 그대로 복사해 실행할 수 있습니다.\n중지·이전·다음·완료 후에도 전체 해법을 유지하며, 현재 기호는 노란 배경·검은 글자로 표시합니다.");
         Grid.SetRow(_solutionCode, 2);
         solution.Children.Add(_solutionCode);
         _status = Label("", 12);
@@ -238,12 +239,14 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     {
         // Update only changed text so a selection/scroll position survives animation ticks.
         if (_renderedNotation != _solver.SolutionNotation || _renderedSize != _solver.CubeSize ||
-            !ReferenceEquals(_renderedFrame, _notationFrame))
+            !ReferenceEquals(_renderedFrame, _notationFrame) || !ReferenceEquals(_renderedStages, _solver.SolutionStages))
         {
             _renderedNotation = _solver.SolutionNotation;
+            _renderedStages = _solver.SolutionStages;
             _renderedSize = _solver.CubeSize;
             _renderedFrame = _notationFrame;
             string displayed = _notationFrame.DisplayNotation(_solver.SolutionNotation, _solver.CubeSize);
+            displayed = SolutionNotationLayout.SeparateLblStages(displayed, _solver.SolutionStages, _solver.CubeSize);
             _solutionCode.Text = displayed;
             _solutionSpans = RubikNotation.TokenSpans(displayed, _solver.CubeSize);
             _highlightedTurn = int.MinValue;
@@ -288,6 +291,8 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         if (_solutionTitle.Text != title) _solutionTitle.Text = title;
         string note = _solver.IsHistorySolution ? "기록을 줄이지 않고 순서·방향을 반대로"
             : "풀이 시작 시점의 전체 수순";
+        if (_solver.SolutionStages.Any(stage => stage.Name.StartsWith("LBL ", StringComparison.Ordinal)))
+            note += " · 단계별 빈 줄 구분";
         note += _greenFront ? "\n흰색 U · 녹색 F · 빨강 R (보기 기준)" : "\n흰색 U · 주황 F · 녹색 R (보기 기준)";
         if (_solutionNote.Text != note) _solutionNote.Text = note;
         CopyLabel(_copyState, _stateCopiedUntil);

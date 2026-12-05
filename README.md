@@ -72,6 +72,8 @@ Selecting **기록 역순으로 풀기** immediately previews the inverse sequen
 
 The currently processed notation token is marked with bright yellow background and black text, with the display following that token. The highlight stays visible when the solution field is unfocused or playback is paused. The upper **◀ 이전 / 다음 ▶** buttons move one 90° turn backward or forward. Backward executes the inverse of the preceding turn. During automatic playback, a button finishes the in-flight turn before stepping and pausing. Half-turn tokens such as `R2` remain marked across their two quarter turns. You can step backward after completion and use **처리** to continue from the current position. Navigation preserves the original full notation and maintains move history in both directions.
 
+LBL 해법은 4·5·6·7단계를 포함해 각 단계 사이에 **빈 줄**을 넣어 구분합니다. 수순 안에는 회전 기호만 표시하므로 전체를 복사해 직접 입력란에 붙여넣고 그대로 실행할 수 있습니다. 단계가 이미 완성되어 회전이 없으면 빈 블록을 추가하지 않습니다. 현재 기호의 노란색 강조와 이전·다음 이동도 유지됩니다.
+
 Copying **해법 수순** writes the full sequence to the system clipboard and fills **솔루션 직접 입력** on the left. The input panel also has **붙여넣기 / ▶ 실행 / 지우기** buttons. **붙여넣기** replaces the input with clipboard text; normal `⌘V` / `Ctrl+V` remains available inside the field. Pasting does not execute turns until **▶ 실행** is clicked.
 
 ## LBL solving without a model

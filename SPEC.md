@@ -75,7 +75,7 @@ CubeGame.Avalonia/
   AI/{RubikNotation,CubeNotationFrame,CubeNotationReference,CubeStateCodec,CubeVerifier}.cs
   AI/{CubeAlgorithmTools,CubeColorInput,CubieColorEditor}.cs
   AI/{LocalCubeSolver,LocalModelSetup,LayerByLayerSolver,LblCubeSolver,ReductionSolver}.cs
-  AI/{SolveController,CubeSolvePanel,SolutionPanelOverlay}.cs
+  AI/{SolveController,CubeSolvePanel,SolutionPanelOverlay,SolutionNotationLayout}.cs
   UI/{Overlay,CubeSizePanel,ScramblePanel,ViewPresetPanel,LayerControlPanel}.cs
   UI/{FacePeekPanel,StickerColorPicker,PlaybackBanner,SolvingGuide,SolvingGuideWindow}.cs
   Assets/{icon.png,icon.icns,Guide/*.png}
@@ -345,6 +345,10 @@ Border BG ARGB245,10,15,29,border65,103,163 1,radius10,padding12. grid Auto/Auto
 6. 해법 수순 · n회(History:역수순 · n회),복사,전체 수순·보기 기준 설명,늘어나는 코드창min70,상태12px/lineheight17/height34~68.
 
 CodeBox는 read-only selectable TextBox,Menlo/Courier New,BG6,11,21,border65,90,130,padding7,5,세로Auto scroll. 해법 Wrap. 현재 토큰 SelectionBrush=Yellow/SelectionForeground=Black,비활성 focus에서도 강조. text는 변한 때만 넣고 turn index가 변할 때 TokenSpan 선택을 갱신한다.
+
+LBL은 **4·5·6·7단계를 포함한 각 단계 수순을 빈 줄로 분리**한다. `SolutionNotationLayout.SeparateLblStages(notation,stages,size)`는 모델 수순을 표시 프레임으로 변환한 뒤 적용한다. stages[i].Name이 `LBL `로 시작하는 i>0마다 stages[i−1].EndTurn을 새 블록 시작 quarter로 모은다. TokenSpans를 순회하면서 첫 토큰 외에는 FirstTurn이 그 경계이면 `\n\n`,아니면 공백 하나를 앞에 넣고 원래 토큰을 그대로 이어 붙인다. 이미 완성된 단계의 중복/0 경계는 빈 블록을 만들지 않는다. half-turn 토큰 중간에는 줄을 나누지 않는다. LBL 경계가 없는 모델/기록/직접 입력은 기존 문자열 그대로다. 4×4·5×5 축소가 앞에 있어도 누적 EndTurn 기준으로 LBL 구간을 정확히 나눈다.
+
+수순 본문에는 단계명·숫자·구분선 문자를 넣지 않는다. 위 설명에 `단계별 빈 줄 구분`을 표시하고 복사는 빈 줄을 포함한 회전 기호만 보낸다. 입력 parser가 공백/줄바꿈을 지원하므로 그대로 실행할 수 있다. 노란 강조의 TokenSpan은 **줄바꿈한 최종 표시 문자열**에서 다시 계산한다. 표시 캐시는 원본 notation/크기/프레임뿐 아니라 SolutionStages 배열 변경도 감지한다. 솔버 원본 notation·stage offset·실행 move·커서는 바꾸지 않는다.
 
 상태 복사는 코드만,해법 복사는 현재 표시 기준 **전체 수순**을 클립보드와 직접 입력란에 넣는다. 자동 실행하지 않는다. 성공 `복사됨`1.5초. 실패는 성공 표시하지 않는다.
 
@@ -905,7 +909,7 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 
 ### 16.3 자동 검수 계약
 
-테스트는 기능의 핵심 실패를 독립적으로 확인한다. 현재 suite는 아래 파일들로 나뉘며 **전체215개 통과/실패0/skip0**를 확인했다. 신경망 관련 테스트까지 재현하려면13절의 모델/venv가 준비되어야 한다. 모델 없는 LBL·기하 테스트도 별도로 실행 가능하다. SPEC의 자산 복원 예제도 빈 임시 디렉터리에서 실제 실행해30개 고정 자산의 다운로드·해시 검사와 도움말 본문 원상복원을 확인했다.
+테스트는 기능의 핵심 실패를 독립적으로 확인한다. 현재 suite는 아래 파일들로 나뉘며 **전체220개 통과/실패0/skip0**를 확인했다. 신경망 관련 테스트까지 재현하려면13절의 모델/venv가 준비되어야 한다. 모델 없는 LBL·기하 테스트도 별도로 실행 가능하다. SPEC의 자산 복원 예제도 빈 임시 디렉터리에서 실제 실행해30개 고정 자산의 다운로드·해시 검사와 도움말 본문 원상복원을 확인했다.
 
 | 테스트 영역/파일 | 반드시 확인할 결과 |
 |---|---|
@@ -919,6 +923,7 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 | CubieColorEditorTests | corner/edge/wing센터보존,합법3순환,6색선택,상하단 선호 |
 | FaceInputTests | literal6면 decode그대로,LBL/neural 무기록 풀이,불가능edgeflip 원본유지·솔버거부 |
 | SolverTests | 독립 원본 검증,stale/cancel/실패 큐금지,기록 누적/stop/resume/step,복사·입력·강조 |
+| SolutionStageDisplayTests | LBL4~7단계 빈 줄 구분,half-token 유지,회전 없는 단계 생략,3/4/5 실제 해법 복사·재파싱·완성 검증,녹색기준 변환 후 노란 강조·역방향 이동 |
 | LblSolverTests | 무작위3×3 360상태,4/5각20상태,각단계 경계·패리티·최종완성 |
 | LocalModelTests | 실제 AlphaCube checkpoint로 상태 독립풀이·C# 재검증 |
 | LocalModelSetupTests | missing/corrupt/checksum/ready/설치상태 및 UI |

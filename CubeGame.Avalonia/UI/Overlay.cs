@@ -19,7 +19,11 @@ public class Overlay
                      SolveController solver, bool showFrontFace = true, bool greenFront = false)
     {
         DrawText(dc, ReferenceLabel(greenFront), new Typeface("Segoe UI"), 12,
-            new SolidColorBrush(Colors.LightGray), 20, 18);
+            new SolidColorBrush(Colors.LightGray), 20, 4);
+        // 보기 위치 변경 안내(작은 글씨 두 줄). 해법 도움말 버튼(y=46) 위에 들어갑니다.
+        var hint = new SolidColorBrush(Color.FromRgb(150, 172, 198));
+        DrawText(dc, ViewDragHint[0], new Typeface("Segoe UI"), 10, hint, 20, 21);
+        DrawText(dc, ViewDragHint[1], new Typeface("Segoe UI"), 10, hint, 20, 33);
         DrawActionButtons(dc, state);
         if (showFrontFace) DrawFrontFace(dc, w, h, frontFace);
 
@@ -28,6 +32,12 @@ public class Overlay
 
         DrawSignature(dc, h);
     }
+
+    public static readonly string[] ViewDragHint =
+    [
+        "위치 변경: 마우스(오른쪽 버튼)로 큐브를 잡고",
+        "시계 방향 · 반시계 방향으로 마우스를 움직이세요.",
+    ];
 
     public static string ReferenceLabel(bool greenFront) => greenFront
         ? "기본 방향: U 흰색 · F 녹색 · R 빨강"

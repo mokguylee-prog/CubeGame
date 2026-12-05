@@ -160,6 +160,8 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 
 **큐브 초기화** restores the solved physical arrangement and 100% zoom, stops automatic rotation, and reapplies the selected view preset and notation together. GreenFront keeps green ahead with its slight tilt; GreenRed stays green-left/red-right. The cube model retains its white U/orange F/green R coordinate reference. Older yellow U/red F/green R saves migrate by a whole-cube turn, retaining the arrangement, confirmed inputs and zoom. Hold the real cube according to **기본 방향** at the upper left before following a solution. `U/F/R` use the selected view reference. Free mouse/arrow-key viewing retains that reference. LBL's whole-cube orientation turns are included in its displayed sequence.
 
+좌상단 **기본 방향** 아래에 작은 글씨로 *위치 변경: 마우스(오른쪽 버튼)로 큐브를 잡고 시계 방향 · 반시계 방향으로 마우스를 움직이세요.* 안내를 표시합니다.
+
 왼쪽 조작부는 **큐브 크기 선택 → 큐브 섞기 → 보기 변경 → 자동 회전·큐브 초기화 → 층 회전** 순서로 배치됩니다.
 
 보기 버튼을 누르면 색이 바로 바뀌는 대신 큐브가 이전 각도에서 새 각도까지 약 0.45초 동안 가장 짧은 회전으로 돌아갑니다. 저장·표기·해법은 누르는 즉시 새 보기 기준이며, 애니메이션 중 드래그·반전·다른 보기 선택은 남은 회전을 끝내고 이어서 처리합니다.

@@ -14,7 +14,7 @@ public sealed class ViewPresetPanel : Border
     public ViewPresetPanel(Action<CubeViewPreset> choose)
     {
         Width = 278; Height = 98;
-        Margin = new Thickness(10, 134, 0, 0);
+        Margin = new Thickness(10, 340, 0, 0);
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
         Background = new SolidColorBrush(Color.FromArgb(235, 13, 20, 33));

@@ -89,6 +89,6 @@ public class Overlay
     }
 
     // ── 버튼 위치 상수 ──────────────────────────────────────────────────
-    private static Rect RotationButtonRect  => new(20, 236, 254, 34);
-    private static Rect CubeResetButtonRect => new(20, 278, 254, 34);
+    private static Rect RotationButtonRect  => new(20, 446, 254, 34);
+    private static Rect CubeResetButtonRect => new(20, 488, 254, 34);
 }

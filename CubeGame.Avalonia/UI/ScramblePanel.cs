@@ -25,7 +25,7 @@ public sealed class ScramblePanel : ThemeVariantScope
     {
         Width = 278;
         Height = 198;
-        Margin = new Thickness(10, 320, 0, 0);
+        Margin = new Thickness(10, 134, 0, 0);
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
         RequestedThemeVariant = ThemeVariant.Dark;

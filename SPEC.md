@@ -501,7 +501,7 @@ strict lower만 채택해 순회 동률을 유지한다. 선택한 Word를 **실
 
 ## 9. 섞기와 회전 기록
 
-ScrambleSettings=(Mode Fixed/Random,FixedCount20,Minimum10,Maximum40,Quick=false),CountLimit1000. NumericUpDown은1~1000,정수,spinner없음. 누락/최소>최대는 오류.
+ScrambleSettings=(Mode Fixed/Random,FixedCount20,Minimum10,Maximum100,Quick=false),CountLimit1000. NumericUpDown은1~1000,정수,spinner없음. 누락/최소>최대는 오류.
 
 Fixed는 정확한 횟수. Random은 [min,max] 양끝 포함이며 두 값 이상이면 이전 랜덤 횟수와 다르게 뽑는다. 이전값이 범위 안이면 random.Next(min,max)로 뽑은 값이 이전 이상일 때+1해 이전값만 제외한다.
 

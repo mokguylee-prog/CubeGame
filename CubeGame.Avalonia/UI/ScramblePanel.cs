@@ -45,7 +45,7 @@ public sealed class ScramblePanel : ThemeVariantScope
         _randomMode = Mode("랜덤 회전", false);
         _fixedCount = Number(20, "고정 회전 수");
         _minimum = Number(10, "최소 회전 수");
-        _maximum = Number(40, "최대 회전 수");
+        _maximum = Number(100, "최대 회전 수");
         var fixedRow = new Grid { ColumnDefinitions = new ColumnDefinitions("106,70,*") };
         fixedRow.Children.Add(_fixedMode);
         Grid.SetColumn(_fixedCount, 1);
@@ -101,7 +101,7 @@ public sealed class ScramblePanel : ThemeVariantScope
             }
             _error = "";
             start(new ScrambleSettings(_randomMode.IsChecked == true ? ScrambleCountMode.Random : ScrambleCountMode.Fixed,
-                (int)(_fixedCount.Value ?? 20), (int)(_minimum.Value ?? 10), (int)(_maximum.Value ?? 40), quick));
+                (int)(_fixedCount.Value ?? 20), (int)(_minimum.Value ?? 10), (int)(_maximum.Value ?? 100), quick));
         }
         var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*") };
         buttons.Children.Add(_start);

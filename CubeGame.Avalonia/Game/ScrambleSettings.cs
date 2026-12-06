@@ -9,7 +9,7 @@ public enum ScrambleCountMode { Fixed, Random }
 
 /// <param name="Quick">true면 회전 애니메이션 없이 수순 전체를 즉시 적용합니다.</param>
 public sealed record ScrambleSettings(ScrambleCountMode Mode, int FixedCount = 20,
-    int Minimum = 10, int Maximum = 40, bool Quick = false)
+    int Minimum = 10, int Maximum = 100, bool Quick = false)
 {
     public const int CountLimit = 1000;
 

@@ -135,7 +135,7 @@ This path is entirely C#, including 4×4/5×5 reduction, and needs neither `.ai-
 ## Scrambling
 
 - **고정 회전:** repeat the configured count (default 20).
-- **랜덤 회전:** choose a count within the editable inclusive range (default 10–40) on each click. When the range has at least two values, the next random count differs from the previous random count.
+- **랜덤 회전:** choose a count within the editable inclusive range (default 10–100) on each click. When the range has at least two values, the next random count differs from the previous random count.
 - **회전으로 섞기:** animates each turn. **■ 중지** in the 스텝 panel can stop a long scramble after the in-flight turn completes.
 - **Quick 섞기:** generates the same kind of random sequence and applies it instantly, without animation. Every turn is still recorded, so **기록 역순으로 풀기** can restore it, and the state code and saved state update as usual.
 - Counts are 90-degree turns and accept 1–1000. The panel shows the current batch and cumulative record count.

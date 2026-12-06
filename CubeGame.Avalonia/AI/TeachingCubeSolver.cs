@@ -13,7 +13,8 @@ internal static class TeachingCubeSolver
 {
     public static Task<LocalSolveResult> SolveAsync(CubeNxN snapshot,
         Func<LocalSolveProgress, Task> progress, CancellationToken cancellationToken, string progressStage, string description,
-        Func<CubeNxN, CancellationToken, Action<string>, (List<RubikNotation.Move> Moves, List<SolveStage> Stages, long Nodes)> solveThree)
+        Func<CubeNxN, CancellationToken, Action<string>, (List<RubikNotation.Move> Moves, List<SolveStage> Stages, long Nodes)> solveThree,
+        bool preserveReducedCube = false)
         => Task.Run(() =>
         {
             var watch = Stopwatch.StartNew();
@@ -22,7 +23,7 @@ internal static class TeachingCubeSolver
             var moves = new List<RubikNotation.Move>();
             var stages = new List<SolveStage>();
             void Report(string name) => progress(new(progressStage, name)).GetAwaiter().GetResult();
-            if (working.Size > 3)
+            if (working.Size > 3 && !(preserveReducedCube && ReductionSolver.TryGetLegalReducedCube(working, out _)))
             {
                 var reduction = new ReductionSolver(working, cancellationToken).Reduce(Report);
                 moves.AddRange(reduction.Moves); stages.AddRange(reduction.Stages);

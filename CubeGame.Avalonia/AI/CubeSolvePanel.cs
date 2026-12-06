@@ -95,7 +95,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
             if (_lblMode.IsChecked == true) _solver.SetMethod(SolveMethod.Lbl);
             Refresh();
         };
-        ToolTip.SetTip(_lblMode, "모델 설치 없이 LBL 7단계로 풉니다. 4×4·5×5는 축소 후 LBL로 마무리합니다.");
+        ToolTip.SetTip(_lblMode, "풀기를 누르면 기존 방식 또는 완료된 근접 단계부터 계산할지 선택합니다. 4×4·5×5는 필요하면 축소 후 LBL로 마무리합니다.");
         _cfopMode.IsCheckedChanged += (_, _) =>
         {
             if (_cfopMode.IsChecked == true) _solver.SetMethod(SolveMethod.Cfop);
@@ -350,7 +350,7 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     {
         LocalModelState state = _setup.State;
         string solveTip = _solver.UseHistoryMode ? "표시된 역수순을 재생합니다."
-            : _solver.UseLblMode ? "모델 없이 LBL 7단계 해법을 계산하여 표시합니다."
+            : _solver.UseLblMode ? "기존 방식 또는 현재 완료된 근접 단계부터 계산할지 선택합니다."
             : _solver.UseCfopMode ? "모델 없이 CFOP 4단계 해법을 계산하여 표시합니다."
             : _setup.IsReady ? "로컬 모델로 해법을 계산하여 표시합니다."
             : state == LocalModelState.Checking ? "모델 파일을 확인하는 중입니다." : "먼저 위에서 모델을 받으세요.";

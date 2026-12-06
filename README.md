@@ -110,9 +110,21 @@ Copying **해법 수순** writes the full sequence to the system clipboard and f
 
 Select **LBL 방식으로 풀기**, directly below local-model mode. **풀기** calculates and verifies the full solution without moving the cube; **순방향** executes it; **중지** pauses while retaining the full notation, and **순방향** resumes the remaining turns. The banner shows the current teaching phase as well as the turn count. Changing methods discards prepared moves and retains the committed movement history.
 
-The seven phases match the bundled guide: white cross, white corners, middle edges, yellow cross, yellow face, yellow-corner positions, and yellow-edge positions. At the beginning, whole-cube layer turns put white down and green in front. The cross uses a small piece-pattern search; later phases select beginner insertion, Sune/Antisune, A-perm, and Ua/Ub formulas. Each phase checks its goal and the already completed layers. The original-size cube must pass full replay verification before the solution is offered.
+**LBL 풀기**를 누르면 매번 계산 방식을 선택합니다. 선택 창에서 현재 완료된 단계도 확인할 수 있습니다.
 
-This path is entirely C#, including 4×4/5×5 reduction, and needs neither `.ai-venv` nor `.ai-models`. It does not invoke AlphaCube or use scramble history. The 3×3 test set of 360 random states required 97–217 quarter turns; `R2` counts as two turns. The method is intended to show the layer sequence and does not guarantee a shortest solution. Four-by-four and five-by-five add their reduction turns first.
+| 선택 | 동작 |
+|---|---|
+| **기존 방식** | 기존처럼 흰색 아래·녹색 앞 기준으로 방향을 맞추고 LBL 7단계로 계산합니다. |
+| **근접 단계부터** | 전체 배치에서 이미 완료된 연속 단계를 확인해 다음 단계부터 계산합니다. 큐브나 화면을 돌려 놓지 않으며, 현재 맞춘 층을 기준으로 남은 수순만 만듭니다. |
+| **취소** | 계산을 시작하지 않고 현재 배치와 준비된 수순을 유지합니다. |
+
+예를 들어 **두 층 완성 + 남은 면 단색**이면 **6단계(코너 자리)**부터, 코너 자리까지 맞으면 **7단계(모서리 자리)**부터 계산합니다. 윗면이 단색이라는 이유만으로 앞 단계가 완료되었다고 판단하지 않으며, 옆면 색이 센터와 맞는지도 확인합니다. 색상·실제 큐브 방향에 관계없이 완료 상태를 찾고, 표시 수순은 현재 선택한 회전 표기 기준을 유지합니다. 각 공식/단계가 끝나면 앞서 완성한 층이 유지되어야 합니다. 최단 수순을 보장하는 방식은 아닙니다.
+
+4×4·5×5는 센터와 모서리가 이미 축소되어 있고 패리티가 없으면 바로 해당 LBL 단계로 이어갑니다. 센터·모서리·패리티 처리가 남았다면 축소 후 근접 단계를 판단합니다. 두 방식 모두 원래 크기의 큐브에서 전체 수순을 검증한 뒤에만 재생할 수 있습니다.
+
+The seven phases match the bundled guide: white cross, white corners, middle edges, yellow cross, yellow face, yellow-corner positions, and yellow-edge positions. In the traditional mode, whole-cube layer turns first put white down and green in front; nearest-stage mode maps the remaining moves back without those setup turns. The cross uses a small piece-pattern search; later phases select beginner insertion, Sune/Antisune, A-perm, and Ua/Ub formulas. Each phase checks its goal and the already completed layers. The original-size cube must pass full replay verification before the solution is offered.
+
+This path is entirely C#, including 4×4/5×5 reduction, and needs neither `.ai-venv` nor `.ai-models`. It does not invoke AlphaCube or use scramble history. The 3×3 test set of 360 random states required 97–217 quarter turns; `R2` counts as two turns. The method is intended to show the layer sequence and does not guarantee a shortest solution. Four-by-four and five-by-five add reduction turns first when required.
 
 ## CFOP solving without a model
 
@@ -259,3 +271,5 @@ Model and code attribution: [AlphaCube](https://github.com/kyo-takano/alphacube)
 하단 왼쪽에는 `YYYYMMDD_001` 형식의 버전을 표시합니다. `run-avalonia.sh`는 서울 날짜와 하루 세 자리 성공 빌드 번호를 `version.txt`에 넣고, 빌드 성공 뒤 `build-version.json`에 기록합니다. 날짜가 바뀌면 `001`부터 시작합니다. 타이틀바에는 버전을 넣지 않습니다.
 
 선택 크기는 상태 폴더의 `last-size`에 저장합니다. 재실행 전에 해당 크기의 큐브를 만들고 그 크기의 저장 상태를 읽습니다. **큐브 초기화**는 마지막 크기를 다시 읽어 완성 큐브로 만들고, 크기 버튼·층 조작·솔버의 크기도 함께 맞춥니다. 이전 데스크톱 저장 파일만 있는 첫 업그레이드에서는 가장 최근의 정상 저장 파일로 크기를 복원합니다.
+
+`NearestLblTests`는 1~6단계 판별, 24개 전체 방향, 3×3·4×4·5×5의 마지막 층, 축소/패리티, 취소·불가능 입력과 전략 전달을 검증합니다. `LblChoiceWindowTests`는 두 선택과 취소, 실제 풀기 버튼의 취소 시 배치·준비 수순 보존을 검사합니다.

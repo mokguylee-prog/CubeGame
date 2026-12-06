@@ -26,10 +26,13 @@ internal sealed class LayerByLayerSolver(CubeNxN cube, CancellationToken cancell
         return solver._moves;
     }
 
-    public (List<RubikNotation.Move> Moves, List<SolveStage> Stages) Solve(Action<string> progress)
+    public (List<RubikNotation.Move> Moves, List<SolveStage> Stages) Solve(Action<string> progress,
+        int startStage = 1, bool keepOrientation = false)
     {
         if (cube.Size != 3) throw new ArgumentException("LBL 마무리에는 3×3 상태가 필요합니다.");
-        Phase(1, "흰색 십자", () => { OrientWhiteDown(); _scheme = Centers(cube); SolveCross(); }, () => CrossSolved(cube));
+        if (startStage is < 1 or > 8) throw new ArgumentOutOfRangeException(nameof(startStage));
+        _scheme = Centers(cube);
+        Phase(1, "흰색 십자", () => { if (!keepOrientation) OrientWhiteDown(); _scheme = Centers(cube); SolveCross(); }, () => CrossSolved(cube));
         Phase(2, "흰색 코너", SolveCorners, () => BottomSolved(cube));
         Phase(3, "2층 모서리", SolveMiddle, () => FirstTwoLayers(cube));
         Phase(4, "노란 십자", () => MacroSearch(EdgeOrientationKey,
@@ -55,6 +58,16 @@ internal sealed class LayerByLayerSolver(CubeNxN cube, CancellationToken cancell
         void Phase(int number, string title, Action solve, Func<bool> check)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (number < startStage)
+            {
+                if (!check()) throw new InvalidOperationException($"이미 완료된 LBL {number}단계의 조건이 맞지 않습니다.");
+                return;
+            }
+            if (keepOrientation) title = number switch
+            {
+                1 => "아랫면 십자", 2 => "아랫면 코너", 3 => "2층 모서리", 4 => "윗면 십자",
+                5 => "윗면", 6 => "윗층 코너 자리", _ => "윗층 모서리 자리",
+            };
             string name = $"LBL {number}단계 · {title}";
             progress(name);
             solve();

@@ -21,6 +21,23 @@ internal sealed class ReductionSolver(CubeNxN cube, CancellationToken cancellati
     private readonly List<RubikNotation.Move> _moves = new();
     private readonly List<SolveStage> _stages = new();
 
+    internal static bool TryGetLegalReducedCube(CubeNxN source, out CubeNxN reduced)
+    {
+        reduced = null!;
+        if (source.Size is not (4 or 5)) return false;
+        var faces = CubeStateCodec.CaptureFaces(source);
+        int n = source.Size;
+        var centers = faces.Values.Select(face => Enumerable.Range(1, n - 2)
+            .SelectMany(row => Enumerable.Range(1, n - 2).Select(col => face[row * n + col])).Distinct().ToArray()).ToArray();
+        if (centers.Any(colors => colors.Length != 1) || centers.Select(colors => colors[0]).Distinct().Count() != 6 ||
+            !EdgesPaired(source)) return false;
+        var candidate = VirtualCube(source);
+        // A visually paired 4×4 can still have OLL/PLL parity; that state must use the reduction path.
+        if (!CubeColorInput.IsReachable(candidate)) return false;
+        reduced = candidate;
+        return true;
+    }
+
     public (List<RubikNotation.Move> Moves, List<SolveStage> Stages) Reduce(Action<string> progress)
     {
         if (cube.Size is not (4 or 5)) throw new ArgumentException("축소법은 4×4·5×5에서 사용합니다.");

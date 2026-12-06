@@ -17,6 +17,7 @@ public class SolveController
     private readonly Stack<(LayerAxis Axis, int Layer, bool Clockwise)> _moveHistory = new();
     private readonly ILocalCubeSolver _localSolver;
     private readonly ILocalCubeSolver _lblSolver;
+    private readonly ILocalCubeSolver _nearestLblSolver;
     private readonly ILocalCubeSolver _cfopSolver;
     private readonly Func<Action, Task> _dispatch;
     private CancellationTokenSource? _cts;
@@ -49,10 +50,12 @@ public class SolveController
     }
 
     public SolveController(ILocalCubeSolver? localSolver = null, Func<Action, Task>? dispatch = null,
-        ILocalCubeSolver? lblSolver = null, ILocalCubeSolver? cfopSolver = null)
+        ILocalCubeSolver? lblSolver = null, ILocalCubeSolver? cfopSolver = null,
+        ILocalCubeSolver? nearestLblSolver = null)
     {
         _localSolver = localSolver ?? new LocalCubeSolver();
         _lblSolver = lblSolver ?? new LblCubeSolver();
+        _nearestLblSolver = nearestLblSolver ?? new LblCubeSolver(LblStartMode.NearestStage);
         _cfopSolver = cfopSolver ?? new CfopCubeSolver();
         _dispatch = dispatch ?? DispatchToUiAsync;
     }
@@ -233,8 +236,10 @@ public class SolveController
 
     public void ReportStatus(string message) => LastResponse = StatusMessage = message;
 
-    public void RequestSolve(string cubeStateDesc, CubeNxN? cube = null, CubeNotationFrame? referenceFrame = null)
+    public void RequestSolve(string cubeStateDesc, CubeNxN? cube = null, CubeNotationFrame? referenceFrame = null,
+        LblStartMode lblStartMode = LblStartMode.FromBeginning)
     {
+        if (!Enum.IsDefined(lblStartMode)) throw new ArgumentOutOfRangeException(nameof(lblStartMode));
         if (IsRunning) return;
         if (cube is not null && cube.Size != CubeSize) SetCubeSize(cube.Size);
         if (UseHistoryMode) { StartHistoryMode(cube, referenceFrame); return; }
@@ -282,11 +287,12 @@ public class SolveController
         var method = Method;
         ReportStatus(method switch
         {
+            SolveMethod.Lbl when lblStartMode == LblStartMode.NearestStage => "현재 완료된 LBL 단계를 판별해 남은 단계를 계산합니다.",
             SolveMethod.Lbl => "현재 6면 상태로 LBL 7단계 풀이를 시작합니다.",
             SolveMethod.Cfop => "현재 6면 상태로 CFOP 4단계 풀이를 시작합니다.",
             _ => "현재 6면 상태로 AlphaCube 로컬 풀이를 시작합니다.",
         });
-        PreparationTask = RunLocalPipelineAsync(snapshot, cube, source, version, method);
+        PreparationTask = RunLocalPipelineAsync(snapshot, cube, source, version, method, lblStartMode);
     }
 
     private void StartHistoryMode(CubeNxN? cube, CubeNotationFrame? referenceFrame)
@@ -313,13 +319,21 @@ public class SolveController
     }
 
     private async Task RunLocalPipelineAsync(CubeNxN snapshot, CubeNxN liveCube,
-        CancellationTokenSource source, long version, SolveMethod method)
+        CancellationTokenSource source, long version, SolveMethod method, LblStartMode lblStartMode)
     {
         var ct = source.Token;
-        string name = method switch { SolveMethod.Lbl => "LBL", SolveMethod.Cfop => "CFOP", _ => "AlphaCube" };
+        string name = method switch
+        {
+            SolveMethod.Lbl when lblStartMode == LblStartMode.NearestStage => "LBL 근접 단계",
+            SolveMethod.Lbl => "LBL", SolveMethod.Cfop => "CFOP", _ => "AlphaCube",
+        };
         try
         {
-            var solver = method switch { SolveMethod.Lbl => _lblSolver, SolveMethod.Cfop => _cfopSolver, _ => _localSolver };
+            var solver = method switch
+            {
+                SolveMethod.Lbl when lblStartMode == LblStartMode.NearestStage => _nearestLblSolver,
+                SolveMethod.Lbl => _lblSolver, SolveMethod.Cfop => _cfopSolver, _ => _localSolver,
+            };
             LocalSolveResult result = await solver.SolveAsync(snapshot, progress =>
                 PublishAsync(ct, version, () =>
                 {

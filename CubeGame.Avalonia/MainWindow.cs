@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private LayerControlPanel? _layerPanel;
     private PlaybackBanner? _playbackBanner;
     private SolvingGuideWindow? _guideWindow;
+    private LblSolveChoiceWindow? _lblChoiceWindow;
     private TextBlock? _zoomLabel;
     private readonly CubeView _cubeView;
     private readonly StickerColorPicker _colorPicker;
@@ -185,7 +186,7 @@ public partial class MainWindow : Window
         KeyDown += OnKeyDown;
         KeyUp   += (_, e) => _input.OnKeyUp(e);
         Deactivated += (_, _) => _input.Reset();
-        Closing += (_, _) => { _guideWindow?.Close(); _modelSetup.Cancel(); _solver.StopSolving(); SaveCubeState(); };
+        Closing += (_, _) => { _lblChoiceWindow?.Close(); _guideWindow?.Close(); _modelSetup.Cancel(); _solver.StopSolving(); SaveCubeState(); };
     }
 
     // ── 키 입력 ─────────────────────────────────────────────────────────
@@ -428,16 +429,39 @@ public partial class MainWindow : Window
     }
 
     // ── AI 풀기 ─────────────────────────────────────────────────────────
-    private void AiSolve()
+    private async void AiSolve()
     {
-        if (_turn is not null || _scrambling)
+        if (_lblChoiceWindow is not null) { _lblChoiceWindow.Activate(); return; }
+        if (_turn is not null || _scrambling || _solver.IsRunning)
         {
             _solver.ReportStatus("회전이나 섞기가 끝난 후 풀이를 시작하세요.");
             return;
         }
+        LblStartMode startMode = LblStartMode.FromBeginning;
+        if (_solver.UseLblMode && !CubeVerifier.IsSolved(_cube))
+        {
+            string fingerprint = CubeStateCodec.Fingerprint(_cube);
+            try
+            {
+                var analysis = LblStageAnalyzer.Analyze(_cube);
+                _lblChoiceWindow = new LblSolveChoiceWindow(analysis.Description);
+                var choice = await _lblChoiceWindow.ShowDialog<LblStartMode?>(this);
+                if (choice is null) return;
+                if (!_solver.UseLblMode || _turn is not null || _scrambling || _solver.IsRunning ||
+                    CubeStateCodec.Fingerprint(_cube) != fingerprint)
+                {
+                    _solver.ReportStatus("선택 중 큐브나 풀이 방식이 바뀌었습니다. 풀기를 다시 눌러 주세요.");
+                    return;
+                }
+                startMode = choice.Value;
+            }
+            catch (System.Exception error)
+            { _solver.ReportStatus($"LBL 단계 확인 실패: {error.Message}"); return; }
+            finally { _lblChoiceWindow = null; }
+        }
         _renderer.ClosePeek();
         _solver.RequestSolve(CubeStateCodec.Describe(_cube), _cube,
-            _notationReference.Enabled ? _notationReference.GreenFrame : null);
+            _notationReference.Enabled ? _notationReference.GreenFrame : null, startMode);
     }
 
     /// <summary>스텝 패널의 순방향(+1)·역방향(-1) 자동 재생.</summary>

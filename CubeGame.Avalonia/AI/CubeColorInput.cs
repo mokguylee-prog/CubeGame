@@ -22,6 +22,22 @@ public sealed class CubeColorInput
 
     public bool IsConfirmed(Cubie piece, FaceDir face) => _confirmed.ContainsKey(new(Position(piece), face));
     public void Clear() => _confirmed.Clear();
+
+    /// <summary>Checks the fully specified cube without completing or changing any facelet.</summary>
+    internal static bool IsReachable(CubeNxN cube)
+    {
+        if (cube.Size != 3 || cube.AllCubies.Count(c => StickerCount(c) == 3) != 8 ||
+            cube.AllCubies.Count(c => StickerCount(c) == 2) != 12) return false;
+        var centers = Centers(cube);
+        if (centers.Values.Distinct().Count() != 6 || centers.Values.Any(color => color.A == 0)) return false;
+        var known = cube.AllCubies.SelectMany(piece => Enum.GetValues<FaceDir>()
+            .Where(face => piece.FaceColors[(int)face].A != 0)
+            .Select(face => new KeyValuePair<Key, Color>(new(Position(piece), face), piece.FaceColors[(int)face])))
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+        var corners = new Assignment(cube, centers, known, 3);
+        var edges = new Assignment(cube, centers, known, 2);
+        return Enumerable.Range(0, 2).Any(parity => corners.Cost(parity) == 0 && edges.Cost(parity) == 0);
+    }
     public void Release(Cubie piece, FaceDir face) => _confirmed.Remove(new(Position(piece), face));
 
     public Result ChangeColor(CubeNxN cube, Cubie selected, FaceDir face, Color target)

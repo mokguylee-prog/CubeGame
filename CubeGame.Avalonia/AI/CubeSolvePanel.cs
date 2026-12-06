@@ -183,9 +183,10 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         _saveJson.FontSize = _loadJson.FontSize = 12;
         _saveJson.Click += (_, _) => saveJson?.Invoke();
         _loadJson.Click += (_, _) => loadJson?.Invoke();
-        ToolTip.SetTip(_saveJson, "현재 큐브 상태 코드(여섯 면)와 조각 배치·보기·입력 조건을 .json 파일로 저장합니다.");
-        ToolTip.SetTip(_loadJson, ".json 파일의 큐브 상태를 불러옵니다. 크기가 다르면 그 크기로 바꾸며,\n" +
-            "준비된 해법과 회전 기록은 새 상태에 맞지 않으므로 지웁니다. StateCode만 있는 파일도 불러올 수 있습니다.");
+        ToolTip.SetTip(_saveJson, "현재 큐브 상태 코드(여섯 면)와 조각 배치·보기·입력 조건을 고정 파일 cube-saved.json에 저장합니다.\n" +
+            "파일 선택 창 없이 바로 저장하며, 이전 저장 내용은 덮어씁니다.");
+        ToolTip.SetTip(_loadJson, "고정 파일 cube-saved.json의 큐브 상태를 바로 불러옵니다. 크기가 다르면 그 크기로 바꾸며,\n" +
+            "준비된 해법과 회전 기록은 새 상태에 맞지 않으므로 지웁니다.");
         var files = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*"), Margin = new Thickness(0, 2, 0, 0) };
         files.Children.Add(_saveJson);
         Grid.SetColumn(_loadJson, 2);

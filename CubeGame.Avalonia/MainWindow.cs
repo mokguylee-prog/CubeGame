@@ -11,7 +11,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using CubeGame.Avalonia.AI;
@@ -46,9 +45,6 @@ public partial class MainWindow : Window
     private int _flipAxis;                  // 반전 중인 큐브 축(정면을 향한 축)
     private readonly UiSettingsStore.UiSettings _uiSettings;
     private static readonly Random Rng = new();
-    private static readonly FilePickerFileType JsonFileType = new("큐브 상태 JSON")
-        { Patterns = ["*.json"], MimeTypes = ["application/json"], AppleUniformTypeIdentifiers = ["public.json"] };
-
     // ── 솔루션 직접 입력 — 네이티브 TextBox ──────────────────────────
     private TextBox? _solutionBox;
     private CubeSolvePanel? _solverPanel;
@@ -133,7 +129,7 @@ public partial class MainWindow : Window
         grid.Children.Add(CreateSolutionButtons());
         _solverPanel = new CubeSolvePanel(_solver, _modelSetup, AiSolve,
             CopyToClipboardAsync, CopySolutionToClipboardAsync,
-            () => _ = SaveStateJsonAsync(), () => _ = LoadStateJsonAsync());
+            () => SaveStateJson(), () => LoadStateJson());
         _ = _modelSetup.CheckAsync();
         _solverPanel.UpdateStateCode(CubeStateCodec.Describe(_cube));
         grid.Children.Add(_solverPanel);
@@ -456,53 +452,40 @@ public partial class MainWindow : Window
     }
 
     // ── 큐브 상태 JSON 저장 / 불러오기 ───────────────────────────────────
-    private async Task SaveStateJsonAsync()
+    /// <summary>JSON 저장·불러오기에 쓰는 고정 파일(파일 선택 창 없이 항상 같은 이름).</summary>
+    internal string SavedJsonPath => Path.Combine(CubeStateStore.StateDirectory(_stateDirectory), CubeStateStore.SavedJsonFileName);
+
+    internal bool SaveStateJson()
     {
-        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (storage is null || !storage.CanSave) { _solver.ReportStatus("이 환경에서는 파일 저장 창을 열 수 없습니다."); return; }
-        // 대화 상자가 열려 있는 동안 상태가 바뀌어도 누른 순간의 상태를 저장합니다.
-        string json = CubeStateStore.Serialize(_cube, _renderer, _colorInput, _notationReference);
-        int size = _cube.Size;
         try
         {
-            var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "큐브 상태 JSON 저장",
-                SuggestedFileName = $"cube-{size}x{size}-{DateTime.Now:yyyyMMdd-HHmmss}.json",
-                DefaultExtension = "json",
-                FileTypeChoices = [JsonFileType],
-                ShowOverwritePrompt = true,
-            });
-            if (file is null) return;
-            await using (var stream = await file.OpenWriteAsync())
-            {
-                if (stream.CanSeek) stream.SetLength(0);
-                await using var writer = new StreamWriter(stream);
-                await writer.WriteAsync(json);
-            }
-            _solver.ReportStatus($"큐브 상태를 저장했습니다 · {size}×{size}\n{file.Name}");
+            File.WriteAllText(SavedJsonPath, CubeStateStore.Serialize(_cube, _renderer, _colorInput, _notationReference));
+            _solver.ReportStatus($"큐브 상태를 저장했습니다 · {_cube.Size}×{_cube.Size}\n{CubeStateStore.SavedJsonFileName}");
+            return true;
         }
-        catch (Exception error) { _solver.ReportStatus($"JSON 저장 실패: {error.Message}"); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _solver.ReportStatus($"JSON 저장 실패: {error.Message}");
+            return false;
+        }
     }
 
-    private async Task LoadStateJsonAsync()
+    internal bool LoadStateJson()
     {
-        if (IsStateBusy) { _solver.ReportStatus("회전·섞기·풀이가 끝난 후 불러오세요."); return; }
-        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (storage is null || !storage.CanOpen) { _solver.ReportStatus("이 환경에서는 파일 열기 창을 열 수 없습니다."); return; }
-        try
+        if (IsStateBusy) { _solver.ReportStatus("회전·섞기·풀이가 끝난 후 불러오세요."); return false; }
+        if (!File.Exists(SavedJsonPath))
         {
-            var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "큐브 상태 JSON 불러오기", AllowMultiple = false, FileTypeFilter = [JsonFileType, FilePickerFileTypes.All],
-            });
-            if (files.Count == 0) return;
-            string json;
-            await using (var stream = await files[0].OpenReadAsync())
-            using (var reader = new StreamReader(stream)) json = await reader.ReadToEndAsync();
-            ImportStateJson(json, files[0].Name);
+            _solver.ReportStatus($"저장된 JSON이 없습니다. 먼저 JSON 저장을 누르세요.\n{CubeStateStore.SavedJsonFileName}");
+            return false;
         }
-        catch (Exception error) { _solver.ReportStatus($"JSON 불러오기 실패: {error.Message}"); }
+        string json;
+        try { json = File.ReadAllText(SavedJsonPath); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _solver.ReportStatus($"JSON 불러오기 실패: {error.Message}");
+            return false;
+        }
+        return ImportStateJson(json, CubeStateStore.SavedJsonFileName);
     }
 
     private bool IsStateBusy => _turn is not null || _scrambling || _solver.IsRunning || _cubeView.IsColorPickerOpen;

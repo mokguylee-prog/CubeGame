@@ -861,7 +861,7 @@ ReferenceVersion이 없는0이고 센터가 R G/L B/U Y/D W/F R/B O인 구형 �
 
 `CubeStateStore.Serialize`는 위 CubeSaveData에 `SavedAt:"yyyy-MM-dd HH:mm:ss"`와 `StateCode:{U,D,L,R,B,F → "행|행|…"}`(CaptureFaces를 N글자씩 `|`로 나눈 고정 실제 면 코드)를 더해 쓴다. 빈 스티커로 코드화에 실패하면 StateCode=null. 자동 저장 파일도 같은 형식이며 기존 Load는 추가 필드를 무시한다.
 
-**JSON 저장**은 누른 순간 Serialize한 뒤 SaveFilePicker(`cube-NxN-yyyyMMdd-HHmmss.json`,json 필터,덮어쓰기 확인)로 쓴다(스트림 SetLength0). **JSON 불러오기**는 OpenFilePicker(json+전체) 후 `MainWindow.ImportStateJson(json,name)`:
+파일 선택 창은 쓰지 않는다. 두 버튼 모두 고정 파일 `CubeStateStore.SavedJsonFileName`=`cube-saved.json`(상태 디렉터리,`MainWindow.SavedJsonPath`)을 쓴다. **JSON 저장**은 Serialize 결과를 덮어쓰고 상태에 파일 이름을 표시한다(IO 오류는 상태 메시지). **JSON 불러오기**는 파일이 없으면 `저장된 JSON이 없습니다` 안내만 하고 큐브를 바꾸지 않으며,있으면 읽어 `MainWindow.ImportStateJson(json,name)`:
 
 1. 회전·섞기·풀이·색상창 중이면 거부.
 2. `ReadSize`: JSON 오류/빈 파일/Size∉{3,4,5}면 ArgumentException.

@@ -375,6 +375,57 @@ public partial class LayerControlTests
     }
 
     [Fact]
+    public Task Json_buttons_save_and_load_one_fixed_file_without_a_dialog() => session.Session.Dispatch(() =>
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "cube-fixed-json-" + Guid.NewGuid());
+        if (Application.Current!.Styles.Count == 0) Application.Current.Styles.Add(new FluentTheme());
+        var window = new MainWindow(directory);
+        try
+        {
+            window.Show(); window.UpdateLayout();
+            string fixedPath = Path.Combine(directory, CubeStateStore.SavedJsonFileName);
+            Assert.Equal(fixedPath, window.SavedJsonPath);
+            string StateCode() => window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Text?.StartsWith("U:") == true).Text!;
+            string solved = StateCode();
+
+            // Nothing saved yet: loading reports it and leaves the cube alone.
+            Assert.False(window.LoadStateJson());
+            Assert.Equal(solved, StateCode());
+
+            // Save a scrambled 3x3 to the fixed file via the actual button.
+            var scrambled = new CubeNxN(); CubeColorScheme.ResetForPlay(scrambled);
+            foreach (var move in RubikNotation.Parse("R U F' L2 D")) scrambled.RotateLayer(move.Axis, move.Layer, move.Clockwise);
+            Assert.True(window.ImportStateJson(CubeStateStore.Serialize(scrambled, new CubeRenderer())));
+            string saved = StateCode();
+            window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "JSON 저장"))
+                .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.True(File.Exists(fixedPath));
+            Assert.Equal(CubeStateCodec.Fingerprint(scrambled), CubeStateCodec.Fingerprint(LoadFixed(fixedPath)));
+
+            // Change the cube (even its size), then the load button brings back the saved state.
+            var other = new CubeNxN(4); CubeColorScheme.ResetForPlay(other);
+            Assert.True(window.ImportStateJson(CubeStateStore.Serialize(other, new CubeRenderer())));
+            Assert.NotEqual(saved, StateCode());
+            window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "JSON 불러오기"))
+                .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(saved, StateCode());
+            Assert.Contains("3×3", window.Title);
+        }
+        finally
+        {
+            window.Close();
+            try { Directory.Delete(directory, true); } catch { }
+        }
+
+        static CubeNxN LoadFixed(string path)
+        {
+            var cube = new CubeNxN();
+            CubeStateStore.Import(File.ReadAllText(path), cube, new CubeRenderer());
+            return cube;
+        }
+    }, CancellationToken.None);
+
+    [Fact]
     public Task Window_imports_a_different_size_json_and_saves_it_as_the_current_cube() => session.Session.Dispatch(() =>
     {
         string directory = Path.Combine(Path.GetTempPath(), "cube-json-import-" + Guid.NewGuid());
@@ -433,6 +484,42 @@ public partial class LayerControlTests
             Assert.Equal(new Point(420, 180), reopened.Location);
             Assert.Equal(2, reopened.Speed);
             window.Close();
+        }
+        finally { try { Directory.Delete(directory, true); } catch { } }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Playback_speed_is_saved_and_restored_on_the_next_launch_even_after_the_panel_appears() => session.Session.Dispatch(() =>
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "cube-speed-" + Guid.NewGuid());
+        if (Application.Current!.Styles.Count == 0) Application.Current.Styles.Add(new FluentTheme());
+        try
+        {
+            // First launch: change the speed on the panel; it is written immediately.
+            var window = new MainWindow(directory);
+            window.Show(); window.UpdateLayout();
+            var slider = window.GetVisualDescendants().OfType<PlaybackBanner>().Single()
+                .GetVisualDescendants().OfType<Slider>().Single(s => AutomationProperties.GetName(s) == "재생 속도");
+            slider.Value = Array.IndexOf(PlaybackBanner.SpeedSteps, 0.75);
+            Assert.Equal(0.75, UiSettingsStore.Load(directory).PlaybackSpeed);
+            window.Close();
+
+            // Next launch: the panel starts at 0.75 and showing/templating it does not reset or overwrite the value.
+            window = new MainWindow(directory);
+            window.Show(); window.UpdateLayout();
+            var banner = window.GetVisualDescendants().OfType<PlaybackBanner>().Single();
+            Assert.Equal(0.75, banner.Speed);
+            var solver = (SolveController)typeof(MainWindow).GetField("_solver",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!;
+            var cube = (CubeNxN)typeof(MainWindow).GetField("_cube",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!;
+            solver.QueueFromNotation("R U", cube); solver.StopSolving();
+            banner.Refresh(solver);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(banner.IsVisible);
+            Assert.Equal(0.75, banner.Speed);
+            window.Close();
+            Assert.Equal(0.75, UiSettingsStore.Load(directory).PlaybackSpeed);
         }
         finally { try { Directory.Delete(directory, true); } catch { } }
     }, CancellationToken.None);

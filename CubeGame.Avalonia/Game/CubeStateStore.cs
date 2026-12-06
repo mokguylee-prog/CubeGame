@@ -14,6 +14,9 @@ public static class CubeStateStore
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
+    /// <summary>JSON 저장/불러오기 버튼이 쓰는 고정 파일 이름(자동 저장 파일과 같은 폴더).</summary>
+    public const string SavedJsonFileName = "cube-saved.json";
+
     public static string StateDirectory(string? directory)
     {
         var dir = directory ?? Path.Combine(

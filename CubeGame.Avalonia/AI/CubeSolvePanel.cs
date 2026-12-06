@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -51,11 +53,13 @@ public sealed class CubeSolvePanel : ThemeVariantScope
 
     /// <summary>처리·중지·역방향 재생은 스텝 패널(<see cref="UI.PlaybackBanner"/>)에 있습니다.</summary>
     private const double JsonButtonRow = 32;
+    private readonly Action<int>? _seek;
 
     public CubeSolvePanel(SolveController solver, LocalModelSetup setup, Action solve,
         Func<string, Task<bool>> copy, Func<string, Task<bool>> copySolution,
-        Action? saveJson = null, Action? loadJson = null)
+        Action? saveJson = null, Action? loadJson = null, Action<int>? seek = null)
     {
+        _seek = seek;
         _solver = solver;
         _setup = setup;
         Width = 288;
@@ -228,7 +232,14 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         _solutionCode.IsInactiveSelectionHighlightEnabled = true;
         _solutionCode.SelectionBrush = Brushes.Yellow;
         _solutionCode.SelectionForegroundBrush = Brushes.Black;
-        ToolTip.SetTip(_solutionCode, "LBL·CFOP 단계는 빈 줄로 구분합니다. 회전 기호만 있어 그대로 복사해 실행할 수 있습니다.\n중지·이전·다음·완료 후에도 전체 해법을 유지하며, 현재 기호는 노란 배경·검은 글자로 표시합니다.");
+        ToolTip.SetTip(_solutionCode, "회전 기호를 클릭하면 그 회전까지 진행한 배치로 바로 이동합니다(재생 중이면 멈춤).\n" +
+            "LBL·CFOP 단계는 빈 줄로 구분합니다. 회전 기호만 있어 그대로 복사해 실행할 수 있습니다.\n중지·이전·다음·완료 후에도 전체 해법을 유지하며, 현재 기호는 노란 배경·검은 글자로 표시합니다.");
+        // 클릭(끌어서 선택하지 않은 경우)한 기호의 회전까지 이동합니다. TextBox가 먼저 처리해도 받습니다.
+        _solutionCode.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left || _solutionCode.SelectionStart != _solutionCode.SelectionEnd) return;
+            SeekToCaret(_solutionCode.CaretIndex);
+        }, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
         Grid.SetRow(_solutionCode, 2);
         solution.Children.Add(_solutionCode);
         _status = Label("", 12);
@@ -242,6 +253,24 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         Grid.SetRow(solution, 2);
         layout.Children.Add(solution);
         Refresh();
+    }
+
+    /// <summary>
+    /// 해법 글자 위치(caret)에 있는 회전 기호를 찾아, 그 기호까지 적용한 위치로 이동을 요청합니다.
+    /// 노란 강조는 마지막으로 적용한 기호에 표시되므로 클릭한 기호가 그대로 강조됩니다. R2는 두 회전 뒤입니다.
+    /// </summary>
+    internal bool SeekToCaret(int caret)
+    {
+        if (_seek is null || !_solver.CanSeekPlayback) return false;
+        foreach (var span in _solutionSpans)
+        {
+            if (caret < span.Start || caret > span.Start + span.Length) continue;
+            _highlightedTurn = int.MinValue; // 같은 기호를 다시 눌러도 강조를 되살립니다.
+            _seek(span.FirstTurn + span.TurnCount);
+            Refresh();
+            return true;
+        }
+        return false;
     }
 
     public void UpdateStateCode(string code)

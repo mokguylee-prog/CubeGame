@@ -361,6 +361,8 @@ LBL은 **4·5·6·7단계를 포함한 각 단계 수순을 빈 줄로 분리**�
 
 수순 본문에는 단계명·숫자·구분선 문자를 넣지 않는다. 위 설명에 `단계별 빈 줄 구분`을 표시하고 복사는 빈 줄을 포함한 회전 기호만 보낸다. 입력 parser가 공백/줄바꿈을 지원하므로 그대로 실행할 수 있다. 노란 강조의 TokenSpan은 **줄바꿈한 최종 표시 문자열**에서 다시 계산한다. 표시 캐시는 원본 notation/크기/프레임뿐 아니라 SolutionStages 배열 변경도 감지한다. 솔버 원본 notation·stage offset·실행 move·커서는 바꾸지 않는다.
 
+해법 코드창 클릭: PointerReleased(Tunnel|Bubble,handled 포함)에서 왼쪽 버튼·선택 범위 없음이면 `SeekToCaret(CaretIndex)`: CaretIndex∈[Start,Start+Length]인 TokenSpan을 찾아 `seek(FirstTurn+TurnCount)`(MainWindow.SeekPlayback,절대 이동)을 호출하고 강조 캐시를 비워 클릭한 기호를 다시 노랗게 표시한다. 수순이 없으면 무시한다.
+
 상태 복사는 코드만,해법 복사는 현재 표시 기준 **전체 수순**을 클립보드와 직접 입력란에 넣는다. 자동 실행하지 않는다. 성공 `복사됨`1.5초. 실패는 성공 표시하지 않는다.
 
 ### 7.3 입력·색상창·스텝 패널

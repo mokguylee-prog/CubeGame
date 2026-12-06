@@ -100,6 +100,8 @@ The currently processed notation token is marked with bright yellow background a
 
 상단 **수순 위치 슬라이더**를 드래그하면 원하는 회전 위치로 바로 이동합니다. **처음으로**는 수순 적용 전 **0회**, **마지막으로**는 전체 수순 적용 후의 배치로 이동합니다. 재생 중에는 진행 중인 한 회전을 끝낸 뒤 마지막으로 지정한 위치를 적용하고 멈추며, **순방향/역방향**으로 그 위치부터 이어갑니다. 전체 해법·보기·배율은 유지하고 실제 배치·색상 입력 조건·회전 기록을 함께 갱신합니다. `R2`는 두 회전으로 나뉩니다.
 
+**해법 수순의 회전 기호를 마우스로 클릭**하면 그 회전까지 진행한 배치로 바로 이동합니다(슬라이더와 같은 이동이며, 재생 중이면 멈춥니다). 클릭한 기호가 노란색으로 강조되고, `R2`처럼 두 회전인 기호는 두 회전 뒤로 갑니다. 끌어서 글자를 선택(복사)할 때는 이동하지 않습니다.
+
 LBL과 CFOP 해법은 각 단계 사이에 **빈 줄**을 넣어 구분합니다. 수순 안에는 회전 기호만 표시하므로 전체를 복사해 직접 입력란에 붙여넣고 그대로 실행할 수 있습니다. 단계가 이미 완성되어 회전이 없으면 빈 블록을 추가하지 않습니다. 현재 기호의 노란색 강조와 이전·다음 이동도 유지됩니다.
 
 Copying **해법 수순** writes the full sequence to the system clipboard and fills **솔루션 직접 입력** on the left. The input panel also has **붙여넣기 / ▶ 실행 / 지우기** buttons. **붙여넣기** replaces the input with clipboard text; normal `⌘V` / `Ctrl+V` remains available inside the field. Pasting does not execute turns until **▶ 실행** is clicked.

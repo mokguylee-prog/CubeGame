@@ -129,7 +129,7 @@ public partial class MainWindow : Window
         grid.Children.Add(CreateSolutionButtons());
         _solverPanel = new CubeSolvePanel(_solver, _modelSetup, AiSolve,
             CopyToClipboardAsync, CopySolutionToClipboardAsync,
-            () => SaveStateJson(), () => LoadStateJson());
+            () => SaveStateJson(), () => LoadStateJson(), SeekPlayback);
         _ = _modelSetup.CheckAsync();
         _solverPanel.UpdateStateCode(CubeStateCodec.Describe(_cube));
         grid.Children.Add(_solverPanel);

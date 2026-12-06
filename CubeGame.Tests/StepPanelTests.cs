@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Headless;
 using Avalonia.Controls;
 using Avalonia.Themes.Fluent;
 using Avalonia.VisualTree;
@@ -373,6 +374,53 @@ public partial class LayerControlTests
         Assert.Throws<ArgumentException>(() => CubeStateStore.Import(node.ToJsonString(), cube, new CubeRenderer()));
         Assert.Equal(before, CubeStateCodec.Fingerprint(cube));
     }
+
+    [Fact]
+    public Task Clicking_a_move_in_the_solution_text_jumps_to_just_after_that_move() => session.Session.Dispatch(() =>
+    {
+        var cube = new CubeNxN(); CubeColorScheme.ResetForPlay(cube);
+        var initial = CubeVerifier.Clone(cube);
+        var solver = new SolveController();
+        solver.QueueFromNotation("R U2 F' L", cube); // turns: R=0, U2=1..2, F'=3, L=4
+        solver.StopSolving();
+        var moves = RubikNotation.Parse(solver.SolutionNotation);
+        var requested = new List<int>();
+        CubeSolvePanel? panel = null;
+        panel = new CubeSolvePanel(solver, new LocalModelSetup(), () => { }, _ => Task.FromResult(true), _ => Task.FromResult(true),
+            seek: position =>
+            {
+                requested.Add(position);
+                Assert.True(solver.RequestPlaybackSeek(position, cube));
+                Assert.True(solver.TryApplyPlaybackSeek(cube));
+            });
+        using var host = new TestHost(panel, 900);
+        panel.Refresh();
+        var text = panel.GetVisualDescendants().OfType<TextBox>().Single(t => t.Text == "R U2 F' L");
+
+        void AssertAt(int position)
+        {
+            var expected = CubeVerifier.Clone(initial);
+            foreach (var move in moves.Take(position)) expected.RotateLayer(move.Axis, move.Layer, move.Clockwise);
+            Assert.Equal(CubeStateCodec.Fingerprint(expected), CubeStateCodec.Fingerprint(cube));
+            Assert.Equal(position, solver.PlaybackPosition);
+        }
+        Assert.True(panel.SeekToCaret("R U2 F".Length)); AssertAt(4);   // inside F' → after F'
+        Assert.Equal("F'", text.SelectedText);                           // the clicked move is highlighted
+        Assert.True(panel.SeekToCaret(3)); AssertAt(3);                  // U2 → after both quarter turns
+        Assert.True(panel.SeekToCaret(0)); AssertAt(1);                  // first move
+        Assert.True(panel.SeekToCaret(0)); AssertAt(1);                  // same move again keeps its highlight
+        Assert.Equal("R", text.SelectedText);
+        Assert.Equal(new[] { 4, 3, 1, 1 }, requested);
+
+        // Real mouse click on the last move.
+        var presenter = text.GetVisualDescendants().OfType<global::Avalonia.Controls.Presenters.TextPresenter>().Single();
+        var glyph = presenter.TextLayout.HitTestTextPosition(text.Text!.Length - 1);
+        var point = presenter.TranslatePoint(glyph.Center, host.Window)!.Value;
+        host.Window.MouseDown(point, global::Avalonia.Input.MouseButton.Left);
+        host.Window.MouseUp(point, global::Avalonia.Input.MouseButton.Left);
+        AssertAt(5);
+        Assert.Equal("L", text.SelectedText);
+    }, CancellationToken.None);
 
     [Fact]
     public Task Json_buttons_save_and_load_one_fixed_file_without_a_dialog() => session.Session.Dispatch(() =>

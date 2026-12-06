@@ -40,6 +40,17 @@ public partial class CubeRenderer
         _viewZ = _viewZ.RotateX(dx).RotateY(dy);
     }
 
+    /// <summary>화면을 바라보는 축으로 큐브를 돌립니다. 양수는 화면에서 시계 방향입니다(화면 y는 아래로 증가).</summary>
+    public void RotateScreen(float clockwise)
+    {
+        if (clockwise == 0) return;
+        CompleteViewTransition();
+        ClosePeek();
+        _viewX = _viewX.RotateZ(-clockwise);
+        _viewY = _viewY.RotateZ(-clockwise);
+        _viewZ = _viewZ.RotateZ(-clockwise);
+    }
+
     public void ResetView()
     {
         _cam.Zoom = 1f;

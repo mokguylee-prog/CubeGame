@@ -493,7 +493,7 @@ public partial class LayerControlTests
             Assert.Contains("4×4", window.Title);
 
             var views = window.GetVisualDescendants().OfType<ViewPresetPanel>().Single();
-            Assert.Single(views.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "180° 반전 보기");
+            Assert.Single(views.GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "위아래 바꿈 보기");
             var step = window.GetVisualDescendants().OfType<PlaybackBanner>().Single();
             Assert.Contains(step.GetVisualDescendants().OfType<Slider>(), s => AutomationProperties.GetName(s) == "재생 속도");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<CubeSolvePanel>().Single()

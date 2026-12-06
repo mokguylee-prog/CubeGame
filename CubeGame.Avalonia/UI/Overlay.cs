@@ -35,9 +35,8 @@ public class Overlay
     public const float ViewDragHintLeft = 312; // 왼쪽 조작부(300px) 바로 오른쪽, 큐브 보드 안
     public static readonly string[] ViewDragHint =
     [
-        "위치 변경: 마우스(오른쪽 버튼)로",
-        "큐브를 잡고 시계 · 반시계 방향으로",
-        "마우스를 움직이세요.",
+        "위치 변경: 마우스 오른쪽 버튼으로 끌거나",
+        "아래 버튼을 눌러 5°씩 조절하세요.",
     ];
 
     public static string ReferenceLabel(bool greenFront) => greenFront

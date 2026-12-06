@@ -76,7 +76,7 @@ The right panel keeps only **풀기**. Playback controls (**처리 → 순방향
 
 스텝 패널이 큐브(와 둘레의 펼치기 버튼)와 겹치면 큐브가 패널의 위·아래·왼쪽·오른쪽 중 가장 넓은 빈 공간으로 부드럽게 옮겨 가고, 공간이 모자랄 때만 조금 작게 그립니다. 겹치지 않으면 원래 가운데 위치 그대로이며 배경 터널도 큐브를 따라갑니다.
 
-재생 속도는 순방향·역방향·이전·다음 회전 애니메이션에만 적용되며 재생 중에도 바꿀 수 있습니다. 수동 층 회전과 섞기 속도는 그대로입니다. 속도도 `ui-settings.json`에 저장됩니다. 역방향 재생은 진행한 회전을 하나씩 반대로 되돌리며 0회 위치에 도달하면 멈춥니다. 회전 기록·색상 입력 조건은 회전마다 함께 갱신됩니다.
+재생 속도는 순방향·역방향·이전·다음 회전 애니메이션에만 적용되며 재생 중에도 바꿀 수 있습니다. 수동 층 회전과 섞기 속도는 그대로입니다. 속도도 `ui-settings.json`에 저장됩니다. 창 크기·위치와 최대화/전체 화면 상태도 종료할 때 같은 파일에 저장되어, 다음에 실행하면 마지막 크기로 열립니다(최대화로 닫았다면 최대화로 열림). 역방향 재생은 진행한 회전을 하나씩 반대로 되돌리며 0회 위치에 도달하면 멈춥니다. 회전 기록·색상 입력 조건은 회전마다 함께 갱신됩니다.
 
 The worker receives all 54, 96, or 150 stickers for the selected size. For 3×3, AlphaCube normalizes the centers and searches directly. For 4×4 and 5×5, reduction first aligns centers and pairs edges, correcting parity when needed; AlphaCube then solves the resulting virtual 3×3. The combined notation is checked against an immutable copy of the original-size C# cube. A failed or stale result does not enter the animation queue. Manual layer turns are blocked during model solving; resetting cancels the old request.
 
@@ -158,7 +158,7 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 | Arrow keys    | Rotate camera view         |
 | Left click on an edge/corner sticker | 3×3: confirm one sticker and calculate a legal completion; 4×4/5×5: legal piece cycle; all centers stay fixed |
 | Right-button drag on cube view | Rotate the view with inverted vertical motion, without changing facelets or move history |
-| Mouse wheel over cube view | Zoom in/out (40–250%); saves separately per cube size; 큐브 초기화 returns to 100% |
+| Mouse wheel over cube view | Zoom in/out (40–250%); saves separately per cube size; 큐브 초기화 keeps the current zoom |
 | 3×3 / 4×4 / 5×5 buttons | Select cube size; startup and reset restore the last selected size (3×3 on first use) |
 | Layer buttons | Left click: normal turn; right click or Shift+left click: inverse turn (one turn per click) |
 | `U` `I` `O`   | Top / Middle / Bottom layer|
@@ -167,13 +167,13 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 | `T`           | Toggle auto-rotation       |
 | 시점 초기화 | Restore the reference angle with the **white center on top**, orange center in front and green center right (found from the current centers, even after whole-cube or slice turns moved them); select white U/orange F/green R notation; preserve cube, zoom and solution progress |
 | 녹색 정면 | Green ahead/white above, tilted to look about 15° so the top and right faces show slightly; automatically select green F/red R notation |
-| 180° 반전 | Flip the cube upside down (animated): white and yellow swap top/bottom while the front face and tilt stay; left/right faces swap. Press again to return. Notation, preset, cube and solution are unchanged |
+| 위아래 바꿈 | Flip the cube upside down (animated): white and yellow swap top/bottom while the front face and tilt stay; left/right faces swap. Press again to return. Notation, preset, cube and solution are unchanged |
 | `H`           | Open LBL / CFOP / reduction help |
 | `Escape`      | Exit                       |
 
-**큐브 초기화** restores the solved physical arrangement and 100% zoom, stops automatic rotation, and reapplies the selected view preset and notation together. It uses the last selected cube size; GreenFront keeps green ahead with its slight tilt. The cube model retains its white U/orange F/green R coordinate reference. Older yellow U/red F/green R saves migrate by a whole-cube turn, retaining the arrangement, confirmed inputs and zoom. Hold the real cube according to **기본 방향** at the upper left before following a solution. `U/F/R` use the selected view reference. Free mouse/arrow-key viewing retains that reference. LBL's whole-cube orientation turns are included in its displayed sequence.
+**큐브 초기화** restores the solved physical arrangement while keeping the current zoom, stops automatic rotation, and reapplies the selected view preset and notation together. It uses the last selected cube size; GreenFront keeps green ahead with its slight tilt. The cube model retains its white U/orange F/green R coordinate reference. Older yellow U/red F/green R saves migrate by a whole-cube turn, retaining the arrangement, confirmed inputs and zoom. Hold the real cube according to **기본 방향** at the upper left before following a solution. `U/F/R` use the selected view reference. Free mouse/arrow-key viewing retains that reference. LBL's whole-cube orientation turns are included in its displayed sequence.
 
-가운데 큐브 보드의 왼쪽 위에 작은 글씨로 *위치 변경: 마우스(오른쪽 버튼)로 큐브를 잡고 시계 · 반시계 방향으로 마우스를 움직이세요.* 안내를 표시합니다.
+가운데 큐브 보드의 왼쪽 위에 작은 글씨로 *위치 변경: 마우스 오른쪽 버튼으로 끌거나 아래 버튼을 눌러 5°씩 조절하세요.* 안내를 표시하고, 그 아래 **보기 조절 · 5°** 버튼을 둡니다. ▲▼◀▶는 큐브 앞면을 화살표 방향으로(오른쪽 버튼 드래그와 같은 방향), ↻·↺는 화면 기준 시계·반시계 방향으로 누를 때마다 5°씩 부드럽게 돌립니다. 각도는 저장되며 배율·선택한 보기·회전 표기·색상·해법은 바뀌지 않습니다.
 
 왼쪽 조작부는 **큐브 크기 선택 → 큐브 섞기 → 보기 변경(자동 회전·큐브 초기화 포함) → 층 회전** 순서로 배치됩니다.
 
@@ -181,7 +181,7 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 
 현재 선택한 보기 버튼은 파란색으로 표시합니다. 선택한 보기는 크기별 큐브 상태와 함께 저장되고, 큐브 초기화·크기 전환 후에도 보기와 회전 기준을 함께 맞춥니다. 시작할 때 자동 회전은 꺼져 있어 저장된 각도가 유지됩니다. **현재 정면: F/R/U…** 안내는 큐브와 겹치지 않는 하단에 표시합니다.
 
-**보기 변경**의 첫 줄에는 **시점 초기화 / 녹색 정면**, 다음 넓은 줄에는 **180° 반전**이 있습니다. 자동 회전·큐브 초기화도 같은 테두리 안에 있습니다. 녹색 왼쪽·빨강 오른쪽 버튼은 제거했습니다. 녹색 정면은 녹색 면을 정면에 두고 흰색이 위를 향하며, 화면에서 약 15° 기울어 보이도록 윗면과 오른쪽 면이 살짝 보입니다. 원근 투영이 큐브 가장자리를 약 18° 가리므로 실제 회전은 아래로 25°, 옆으로 20°입니다(`CubeRenderer.GreenFrontPitchDegrees / GreenFrontYawDegrees`). **180° 반전**은 큐브를 위아래로 180° 뒤집어 보여 주는 카메라 동작입니다. 정면 면과 기울기는 그대로 두고 흰색과 노랑의 위·아래 위치를 바꾸며(좌우 면도 바뀜), 다시 누르면 원래 보기로 돌아옵니다. 예: 녹색 정면에서 누르면 녹색 정면·노랑 위·주황 오른쪽으로 보입니다. 선택된 보기·회전 표기 기준·색상·해법은 바뀌지 않고, 회전이 끝나면 카메라 각도를 저장합니다. 현재 센터색을 기준으로 방향을 계산하므로 큐브 전체 방향이 바뀐 뒤에도 해당 색을 찾아 보여 줍니다. 시점·반전 버튼은 색상·직접 지정 조건·배율·해법·회전 기록을 유지하고 자동 보기 회전을 멈춥니다. 기존 dummy 자리는 이 시점 기능으로 교체했습니다. 옛 Standard/Current 전환과 Select 점수 기능, 전역 Space/R/1/2 단축키는 제거된 상태입니다.
+**보기 변경**의 첫 줄에는 **시점 초기화 / 녹색 정면**, 다음 넓은 줄에는 **위아래 바꿈**이 있습니다. 자동 회전·큐브 초기화도 같은 테두리 안에 있습니다. 녹색 왼쪽·빨강 오른쪽 버튼은 제거했습니다. 녹색 정면은 녹색 면을 정면에 두고 흰색이 위를 향하며, 화면에서 약 15° 기울어 보이도록 윗면과 오른쪽 면이 살짝 보입니다. 원근 투영이 큐브 가장자리를 약 18° 가리므로 실제 회전은 아래로 25°, 옆으로 20°입니다(`CubeRenderer.GreenFrontPitchDegrees / GreenFrontYawDegrees`). **위아래 바꿈**은 큐브를 위아래로 180° 뒤집어 보여 주는 카메라 동작입니다. 정면 면과 기울기는 그대로 두고 흰색과 노랑의 위·아래 위치를 바꾸며(좌우 면도 바뀜), 다시 누르면 원래 보기로 돌아옵니다. 예: 녹색 정면에서 누르면 녹색 정면·노랑 위·주황 오른쪽으로 보입니다. 선택된 보기·회전 표기 기준·색상·해법은 바뀌지 않고, 회전이 끝나면 카메라 각도를 저장합니다. 현재 센터색을 기준으로 방향을 계산하므로 큐브 전체 방향이 바뀐 뒤에도 해당 색을 찾아 보여 줍니다. 시점·반전 버튼은 색상·직접 지정 조건·배율·해법·회전 기록을 유지하고 자동 보기 회전을 멈춥니다. 기존 dummy 자리는 이 시점 기능으로 교체했습니다. 옛 Standard/Current 전환과 Select 점수 기능, 전역 Space/R/1/2 단축키는 제거된 상태입니다.
 
 큐브 위의 U·L·F 시계방향 안내 레이블은 제거했습니다. 층 회전은 왼쪽의 버튼으로 조작합니다.
 

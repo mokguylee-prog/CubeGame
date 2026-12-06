@@ -14,6 +14,13 @@ public static class UiSettingsStore
         public double? StepPanelX { get; set; }
         public double? StepPanelY { get; set; }
         public double PlaybackSpeed { get; set; } = 1;
+        /// <summary>최대화·전체 화면을 풀었을 때 돌아갈 보통 창의 클라이언트 크기(DIP)와 위치(픽셀)입니다.</summary>
+        public double? WindowWidth { get; set; }
+        public double? WindowHeight { get; set; }
+        public int? WindowX { get; set; }
+        public int? WindowY { get; set; }
+        /// <summary>마지막 창 상태: Normal, Maximized, FullScreen. 최소화는 Normal로 저장합니다.</summary>
+        public string? WindowState { get; set; }
     }
 
     private static string SettingsPath(string? directory)
@@ -29,6 +36,8 @@ public static class UiSettingsStore
             if (!double.IsFinite(settings.PlaybackSpeed) || settings.PlaybackSpeed <= 0) settings.PlaybackSpeed = 1;
             if (settings.StepPanelX is { } x && !double.IsFinite(x)) settings.StepPanelX = null;
             if (settings.StepPanelY is { } y && !double.IsFinite(y)) settings.StepPanelY = null;
+            if (settings.WindowWidth is { } ww && (!double.IsFinite(ww) || ww <= 0)) settings.WindowWidth = null;
+            if (settings.WindowHeight is { } wh && (!double.IsFinite(wh) || wh <= 0)) settings.WindowHeight = null;
             return settings;
         }
         catch { return new UiSettings(); }

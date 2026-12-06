@@ -138,7 +138,7 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
             var flipPoint = ButtonCenter(flip, window);
             window.MouseDown(flipPoint, MouseButton.Left); window.MouseUp(flipPoint, MouseButton.Left);
             Assert.Equal(1, flips);
-            Assert.Empty(chosen); // 180° 반전은 보기 기준(표기)을 바꾸지 않습니다.
+            Assert.Empty(chosen); // 위아래 바꿈은 보기 기준(표기)을 바꾸지 않습니다.
             var buttons = all.Where(b => b.Tag is CubeViewPreset).ToArray();
             Assert.Equal(2, buttons.Length);
             foreach (var button in buttons)

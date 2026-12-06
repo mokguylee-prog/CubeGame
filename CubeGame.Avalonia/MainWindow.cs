@@ -55,10 +55,20 @@ public partial class MainWindow : Window
     private SolvingGuideWindow? _guideWindow;
     private LblSolveChoiceWindow? _lblChoiceWindow;
     private TextBlock? _zoomLabel;
+    // 색상 입력을 받아들일 수 없을 때 큐브 바로 위에 띄우는 경고입니다.
+    private readonly TextBlock _cubeWarningText = new()
+    {
+        Foreground = new SolidColorBrush(Color.FromRgb(255, 236, 200)), FontSize = 14, FontWeight = FontWeight.SemiBold,
+        TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
+    };
+    private Border? _cubeWarning;
+    private DateTime _cubeWarningUntil;
+    internal const double CubeWarningMaxWidth = 470;
     private readonly CubeView _cubeView;
     private readonly StickerColorPicker _colorPicker;
     private readonly FacePeekPanel _facePeekPanel;
     private readonly ViewPresetPanel _viewPresetPanel;
+    private readonly ViewNudgePanel _viewNudgePanel;
     private readonly string? _stateDirectory;
 
     public MainWindow() : this(null) { }
@@ -72,6 +82,8 @@ public partial class MainWindow : Window
         MinWidth = 1080; MinHeight = 880;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = null;
+        _uiSettings = UiSettingsStore.Load(_stateDirectory);
+        RestoreWindowPlacement();
 
         // 창 아이콘 설정
         try
@@ -94,7 +106,7 @@ public partial class MainWindow : Window
             _cubeView.ReleaseColorInput, _cubeView.ClearColorInputs);
         _facePeekPanel = new FacePeekPanel(_cubeView.ToggleFacePeek);
         _viewPresetPanel = new ViewPresetPanel(ApplyViewPreset, StartViewFlip, ToggleAutoRotate, ResetCube);
-        _uiSettings = UiSettingsStore.Load(_stateDirectory);
+        _viewNudgePanel = new ViewNudgePanel(NudgeView);
 
         _solutionBox = new TextBox
         {
@@ -174,7 +186,20 @@ public partial class MainWindow : Window
         help.Click += (_, _) => ShowSolvingGuide();
         grid.Children.Add(help);
         grid.Children.Add(_viewPresetPanel);
+        grid.Children.Add(_viewNudgePanel);
         grid.Children.Add(_facePeekPanel);
+        _cubeWarning = new Border
+        {
+            Child = _cubeWarningText, MaxWidth = CubeWarningMaxWidth, IsVisible = false,
+            Background = new SolidColorBrush(Color.FromArgb(235, 92, 38, 12)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(255, 170, 60)), BorderThickness = new Thickness(1.5),
+            CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        ToolTip.SetTip(_cubeWarning, "클릭하면 닫힙니다.");
+        _cubeWarning.PointerPressed += (_, e) => { HideCubeWarning(); e.Handled = true; };
+        grid.Children.Add(_cubeWarning);
         grid.Children.Add(_colorPicker);
         grid.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
@@ -186,7 +211,100 @@ public partial class MainWindow : Window
         KeyDown += OnKeyDown;
         KeyUp   += (_, e) => _input.OnKeyUp(e);
         Deactivated += (_, _) => _input.Reset();
-        Closing += (_, _) => { _lblChoiceWindow?.Close(); _guideWindow?.Close(); _modelSetup.Cancel(); _solver.StopSolving(); SaveCubeState(); };
+        Closing += (_, _) => { _lblChoiceWindow?.Close(); _guideWindow?.Close(); _modelSetup.Cancel(); _solver.StopSolving(); SaveCubeState(); SaveWindowPlacement(); };
+    }
+
+    // ── 큐브 위 경고 ───────────────────────────────────────────────────
+    private void ShowCubeWarning(string message)
+    {
+        if (_cubeWarning is null) return;
+        _cubeWarningText.Text = "⚠ " + message;
+        _cubeWarningUntil = DateTime.UtcNow.AddSeconds(8);
+        _cubeWarning.IsVisible = true;
+    }
+
+    private void HideCubeWarning()
+    {
+        if (_cubeWarning is not null) _cubeWarning.IsVisible = false;
+    }
+
+    /// <summary>경고를 큐브(위쪽 숨은 면 버튼 포함) 바로 위 가운데에 두고, 양옆 300px 패널과 스텝 패널을 피합니다.</summary>
+    private void PlaceCubeWarning(Rect cube, IEnumerable<Rect> faceButtons, double w, double h)
+    {
+        if (_cubeWarning is not { IsVisible: true } warning) return;
+        if (DateTime.UtcNow >= _cubeWarningUntil) { warning.IsVisible = false; return; }
+        double width = warning.Bounds.Width > 0 ? warning.Bounds.Width : CubeWarningMaxWidth;
+        double height = warning.Bounds.Height > 0 ? warning.Bounds.Height : 60;
+        double top = cube.Top;
+        foreach (var b in faceButtons)
+            if (b.Right > cube.Left && b.Left < cube.Right && b.Bottom <= cube.Top + 1) top = Math.Min(top, b.Top);
+        double left = Math.Clamp(cube.Center.X - width / 2, 300, Math.Max(300, w - 300 - width));
+        double y = Math.Max(10, top - height - 10);
+        var rect = new Rect(left, y, width, height);
+        if (_playbackBanner is { IsVisible: true } step && step.Bounds.Width > 0 && rect.Intersects(step.Bounds.Inflate(6)))
+            y = Math.Max(y, step.Bounds.Bottom + 8);
+        warning.Margin = new Thickness(left, Math.Min(y, Math.Max(10, h - height - 10)), 0, 0);
+    }
+
+    // ── 창 크기·위치·최대화 상태 기억 ────────────────────────────────────
+    private WindowState _restoreWindowState = WindowState.Normal;
+
+    /// <summary>지난번 보통 창 크기·위치를 적용하고, 최대화·전체 화면이었다면 창이 열린 뒤 다시 그 상태로 바꿉니다.</summary>
+    private void RestoreWindowPlacement()
+    {
+        if (_uiSettings.WindowWidth is { } w && _uiSettings.WindowHeight is { } h)
+        {
+            Width = Math.Clamp(w, MinWidth, 16000);
+            Height = Math.Clamp(h, MinHeight, 16000);
+        }
+        if (_uiSettings.WindowX is { } x && _uiSettings.WindowY is { } y)
+        {
+            // 모니터 구성이 바뀌어 저장 위치가 어느 화면에도 없으면 가운데에 엽니다.
+            var screens = Screens?.All;
+            var corner = new PixelPoint(x + 40, y + 20);
+            if (screens is { Count: > 0 } && System.Linq.Enumerable.Any(screens, s => s.WorkingArea.Contains(corner)))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Position = new PixelPoint(x, y);
+            }
+        }
+        _restoreWindowState = _uiSettings.WindowState switch
+        {
+            nameof(WindowState.Maximized) => WindowState.Maximized,
+            nameof(WindowState.FullScreen) => WindowState.FullScreen,
+            _ => WindowState.Normal,
+        };
+        Opened += (_, _) =>
+        {
+            if (_restoreWindowState != WindowState.Normal) WindowState = _restoreWindowState;
+        };
+        // 보통 상태일 때의 크기·위치만 기억합니다. 최대화 전환 중 크기 변화가 먼저 올 수 있어 한 박자 늦게 확인합니다.
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property != ClientSizeProperty) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (WindowState != WindowState.Normal || !IsVisible || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+                (_uiSettings.WindowWidth, _uiSettings.WindowHeight) = (ClientSize.Width, ClientSize.Height);
+            }, DispatcherPriority.Background);
+        };
+        PositionChanged += (_, e) => Dispatcher.UIThread.Post(() =>
+        {
+            if (WindowState != WindowState.Normal || !IsVisible) return;
+            (_uiSettings.WindowX, _uiSettings.WindowY) = (Position.X, Position.Y);
+        }, DispatcherPriority.Background);
+    }
+
+    private void SaveWindowPlacement()
+    {
+        if (WindowState == WindowState.Normal && ClientSize.Width > 0 && ClientSize.Height > 0)
+        {
+            (_uiSettings.WindowWidth, _uiSettings.WindowHeight) = (ClientSize.Width, ClientSize.Height);
+            (_uiSettings.WindowX, _uiSettings.WindowY) = (Position.X, Position.Y);
+        }
+        _uiSettings.WindowState = WindowState is WindowState.Maximized or WindowState.FullScreen
+            ? WindowState.ToString() : nameof(WindowState.Normal);
+        UiSettingsStore.Save(_uiSettings, _stateDirectory);
     }
 
     // ── 키 입력 ─────────────────────────────────────────────────────────
@@ -239,7 +357,8 @@ public partial class MainWindow : Window
             }
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException)
-        { _solver.ReportStatus(error.Message); return; }
+        { ShowCubeWarning(error.Message); return; }
+        HideCubeWarning();
         if (changed)
         {
             _solver.Reset();
@@ -293,6 +412,27 @@ public partial class MainWindow : Window
         _renderer.AnimateViewFrom(previousView); // 색만 바뀌지 않고 큐브가 돌아가며 새 시점으로 이동합니다.
     }
 
+    /// <summary>보기 조절 버튼: 앞면이 화살표 방향으로 움직이도록(오른쪽 버튼 드래그와 같은 방향) 5°씩 돌리고 부드럽게 이동합니다.</summary>
+    internal void NudgeView(ViewNudgePanel.Nudge nudge)
+    {
+        _cubeView.CloseColorPicker();
+        if (_game.AutoRotate) { _game.ToggleAutoRotate(); _viewPresetPanel.RefreshAutoRotate(false); }
+        var from = _renderer.ViewBasis;       // 진행 중인 애니메이션의 현재 각도에서 이어서 돌립니다.
+        float step = (float)(ViewNudgePanel.StepDegrees * Math.PI / 180);
+        switch (nudge)
+        {
+            case ViewNudgePanel.Nudge.Up: _renderer.Rotate(step, 0); break;
+            case ViewNudgePanel.Nudge.Down: _renderer.Rotate(-step, 0); break;
+            case ViewNudgePanel.Nudge.Left: _renderer.Rotate(0, step); break;
+            case ViewNudgePanel.Nudge.Right: _renderer.Rotate(0, -step); break;
+            case ViewNudgePanel.Nudge.Clockwise: _renderer.RotateScreen(step); break;
+            case ViewNudgePanel.Nudge.CounterClockwise: _renderer.RotateScreen(-step); break;
+        }
+        SaveCubeState();                      // 목적지 각도를 저장합니다.
+        _renderer.AnimateViewFrom(from);
+        _cubeView.Focus();
+    }
+
     /// <summary>큐브를 위아래로 180° 뒤집어 보여 줍니다(흰색↔노랑). 다시 누르면 원래 보기로 돌아옵니다.</summary>
     private void StartViewFlip()
     {
@@ -308,6 +448,7 @@ public partial class MainWindow : Window
     private void ChangeCubeSize(int size)
     {
         if (size == _cube.Size || _turn is not null || _scrambling || _solver.IsRunning) return;
+        HideCubeWarning();
         _renderer.ClosePeek();
         SaveCubeState();
         _solver.SetCubeSize(size);
@@ -341,6 +482,7 @@ public partial class MainWindow : Window
 
     private void ResetCube()
     {
+        HideCubeWarning();
         int size = CubeSizeStore.Load(_stateDirectory, _cube.Size);
         _renderer.ClosePeek();
         _turn = null;
@@ -353,7 +495,7 @@ public partial class MainWindow : Window
         if (_cube.Size != size) _cube = new CubeNxN(size);
         _colorInput.Clear();
         CubeColorScheme.ResetForPlay(_cube); // Physical reference: white U, orange F, green R.
-        _renderer.ResetView();
+        _renderer.ResetViewAngle();          // 사용자가 맞춘 확대·축소 배율은 유지합니다.
         _notationReference.RestoreSelectedView(_cube, _renderer);
         SyncNotationReference();
         if (_game.AutoRotate) _game.ToggleAutoRotate();
@@ -829,6 +971,7 @@ public partial class MainWindow : Window
 
         private void FinishReleasingInputs()
         {
+            _w.HideCubeWarning();
             _w._solver.ReportStatus($"직접 지정 {_w._colorInput.Count}칸 · 현재 색상은 유지합니다.\n다음 색상 선택부터 남은 입력 조건으로 계산합니다.");
             _w.SaveCubeState();
             CloseColorPicker();
@@ -998,8 +1141,11 @@ public partial class MainWindow : Window
             _w._sizePanel?.Refresh(_w._cube.Size, busy);
             _w._viewPresetPanel.RefreshAutoRotate(_w._game.AutoRotate);
             _w._layerPanel?.Refresh(_w._cube.Size, busy);
-            _w._facePeekPanel.Refresh(r.FaceButtonBounds((int)Bounds.Width, (int)Bounds.Height, _w._cube), r.PeekFace, busy,
-                _w._notationReference.ActiveFrame);
+            var faceButtons = r.FaceButtonBounds((int)Bounds.Width, (int)Bounds.Height, _w._cube);
+            _w._facePeekPanel.Refresh(faceButtons, r.PeekFace, busy, _w._notationReference.ActiveFrame);
+            if (_w._cubeWarning is { IsVisible: true })
+                _w.PlaceCubeWarning(r.InspectionLayoutBounds((int)Bounds.Width, (int)Bounds.Height, _w._cube),
+                    faceButtons.Values, Bounds.Width, Bounds.Height);
         }
 
         // ── 렌더 ─────────────────────────────────────────────────────────

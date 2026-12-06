@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 mkdir -p "/Users/smlee/dev_p2/Handle_GUI/CubeGame/.run"
 exec > "/Users/smlee/dev_p2/Handle_GUI/CubeGame/.run/CubeGame.log" 2>&1
-export DOTNET_ROOT="/usr/local/share/dotnet"
-export PATH="/usr/local/share/dotnet:$PATH"
+export DOTNET_ROOT="/Users/smlee/.local/share/dotnet9"
+export PATH="/Users/smlee/.local/share/dotnet9:$PATH"
 cd "/Users/smlee/dev_p2/Handle_GUI/CubeGame/CubeGame.Avalonia/bin/Debug/net9.0/"
 exec "/Users/smlee/dev_p2/Handle_GUI/CubeGame/CubeGame.Avalonia/bin/Debug/net9.0//CubeGame.Avalonia"

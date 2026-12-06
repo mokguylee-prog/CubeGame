@@ -350,9 +350,9 @@ Border BG ARGB245,10,15,29,border65,103,163 1,radius10,padding12. grid Auto/Auto
 
 1. 풀이 방식15 SemiBold,라디오4개13px/min28,그룹 CubeSolveMode. LocalModel/LBL/CFOP/History 순서,기본 LocalModel. CFOP는 모델 준비 여부와 관계없이 사용 가능하다.
 2. 필요시 모델 설치 상자(13절). Checking/Ready/다른 모드에서는 숨김.
-3. **풀기** 한 버튼 34px,전체 폭,BG28,75,165. History에서는 라벨 `역수순 재생 시작`. 처리·중지는 스텝 패널로 옮겼다.
+3. **풀기** 한 버튼 34px,전체 폭,밝은 녹색 BG22,190,80·흰 글자 14 Bold. History에서는 라벨 `역수순 재생 시작`. 처리·중지는 스텝 패널로 옮겼다.
 4. 모델·단계11px RGB150,215,220,minheight30.
-5. Divider,큐브 현재 상태 코드+복사62×26,코드높이132,font14(5×5는12),lineheight18,NoWrap,면·색 범례10. 그 아래 열*,8,*의 **JSON 저장**(BG30,80,95) / **JSON 불러오기**(BG70,60,110) 28px·12px. 불러오기는 idle일 때만 활성(14.3).
+5. Divider,큐브 현재 상태 코드+복사62×26,코드높이132,font14(5×5는12),lineheight18,NoWrap,면·색 범례10. 코드 상자는 높이132+32,아래 padding5+32이며,그 **상자 안쪽 아래**(margin7,0,7,6)에 열*,6,*의 **JSON 저장**(BG30,80,95) / **JSON 불러오기**(BG70,60,110) 26px·11px를 겹쳐 둔다. 코드 글자는 위쪽 영역만 써서 버튼과 겹치지 않는다. 불러오기는 idle일 때만 활성(14.3).
 6. 해법 수순 · n회(History:역수순 · n회),복사,전체 수순·보기 기준 설명,늘어나는 코드창min70,상태12px/lineheight17/height34~68.
 
 CodeBox는 read-only selectable TextBox,Menlo/Courier New,BG6,11,21,border65,90,130,padding7,5,세로Auto scroll. 해법 Wrap. 현재 토큰 SelectionBrush=Yellow/SelectionForeground=Black,비활성 focus에서도 강조. text는 변한 때만 넣고 turn index가 변할 때 TokenSpan 선택을 갱신한다.

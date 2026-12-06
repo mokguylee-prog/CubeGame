@@ -86,7 +86,7 @@ Selecting **기록 역순으로 풀기** immediately previews the inverse sequen
 
 ### 큐브 상태 JSON 저장 / 불러오기
 
-상태 코드 아래 **JSON 저장**은 파일 선택 창 없이 현재 큐브를 고정 파일 `cube-saved.json`(자동 저장 파일과 같은 폴더, macOS는 `~/Library/Application Support/CubeGame/`)에 바로 저장합니다. 이전 저장 내용은 덮어씁니다. **JSON 불러오기**도 창 없이 그 파일을 바로 적용하며, 아직 저장한 적이 없으면 안내만 표시합니다. 파일에는 다음이 들어 있습니다.
+상태 코드 상자 안쪽 아래의 **JSON 저장**은 파일 선택 창 없이 현재 큐브를 고정 파일 `cube-saved.json`(자동 저장 파일과 같은 폴더, macOS는 `~/Library/Application Support/CubeGame/`)에 바로 저장합니다. 이전 저장 내용은 덮어씁니다. **JSON 불러오기**도 창 없이 그 파일을 바로 적용하며, 아직 저장한 적이 없으면 안내만 표시합니다. 파일에는 다음이 들어 있습니다.
 
 - `Size` (3·4·5), `SavedAt`
 - `StateCode`: 사람이 읽는 여섯 면 코드 — 고정 실제 면 기준 `{"U": "WWW|WWW|WWW", ...}`

@@ -50,6 +50,8 @@ public sealed class CubeSolvePanel : ThemeVariantScope
     private int _highlightedTurn = int.MinValue;
 
     /// <summary>처리·중지·역방향 재생은 스텝 패널(<see cref="UI.PlaybackBanner"/>)에 있습니다.</summary>
+    private const double JsonButtonRow = 32;
+
     public CubeSolvePanel(SolveController solver, LocalModelSetup setup, Action solve,
         Func<string, Task<bool>> copy, Func<string, Task<bool>> copySolution,
         Action? saveJson = null, Action? loadJson = null)
@@ -144,7 +146,10 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         };
         controls.Children.Add(_setupBox);
 
-        _solve = ActionButton("풀기", Color.FromRgb(28, 75, 165));
+        // 풀기는 가장 먼저 누르는 버튼이라 밝고 선명한 녹색으로 눈에 띄게 합니다.
+        _solve = ActionButton("풀기", Color.FromRgb(22, 190, 80));
+        _solve.FontWeight = FontWeight.Bold;
+        _solve.FontSize = 14;
         _solve.Click += (_, _) => { solve(); Refresh(); };
         ToolTip.SetTip(_solve, "로컬 모델로 해법을 계산하여 표시합니다.");
         controls.Children.Add(_solve);
@@ -155,7 +160,9 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         layout.Children.Add(controls);
 
         _stateCode = CodeBox("", 14);
-        _stateCode.Height = 132;
+        // 아래쪽 안쪽에 JSON 저장/불러오기 버튼을 두므로 그만큼 높이와 아래 여백을 더 줍니다.
+        _stateCode.Height = 132 + JsonButtonRow;
+        _stateCode.Padding = new Thickness(7, 5, 7, 5 + JsonButtonRow);
         _stateCode.LineHeight = 18;
         _stateCode.TextWrapping = TextWrapping.NoWrap;
         ToolTip.SetTip(_stateCode,
@@ -171,7 +178,9 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         var state = new StackPanel { Spacing = 5, Margin = new Thickness(0, 12, 0, 12) };
         state.Children.Add(Divider());
         state.Children.Add(Heading("큐브 현재 상태 코드", _copyState));
-        state.Children.Add(_stateCode);
+        var stateBox = new Grid();
+        stateBox.Children.Add(_stateCode);
+        state.Children.Add(stateBox);
         var legend = Label("U 위 · D 아래 · L 왼쪽 · R 오른쪽 · B 뒤 · F 앞\n" +
             "W 흰색 · Y 노랑 · O 주황 · R 빨강 · B 파랑 · G 초록", 10);
         legend.LineHeight = 15;
@@ -179,19 +188,24 @@ public sealed class CubeSolvePanel : ThemeVariantScope
         state.Children.Add(legend);
         _saveJson = ActionButton("JSON 저장", Color.FromRgb(30, 80, 95));
         _loadJson = ActionButton("JSON 불러오기", Color.FromRgb(70, 60, 110));
-        _saveJson.Height = _loadJson.Height = 28;
-        _saveJson.FontSize = _loadJson.FontSize = 12;
+        _saveJson.Height = _loadJson.Height = 26;
+        _saveJson.FontSize = _loadJson.FontSize = 11;
         _saveJson.Click += (_, _) => saveJson?.Invoke();
         _loadJson.Click += (_, _) => loadJson?.Invoke();
         ToolTip.SetTip(_saveJson, "현재 큐브 상태 코드(여섯 면)와 조각 배치·보기·입력 조건을 고정 파일 cube-saved.json에 저장합니다.\n" +
             "파일 선택 창 없이 바로 저장하며, 이전 저장 내용은 덮어씁니다.");
         ToolTip.SetTip(_loadJson, "고정 파일 cube-saved.json의 큐브 상태를 바로 불러옵니다. 크기가 다르면 그 크기로 바꾸며,\n" +
             "준비된 해법과 회전 기록은 새 상태에 맞지 않으므로 지웁니다.");
-        var files = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*"), Margin = new Thickness(0, 2, 0, 0) };
+        // 상태 코드 상자 안쪽 아래에 겹쳐 둡니다(코드 글자는 위쪽 영역만 씀).
+        var files = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,6,*"),
+            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(7, 0, 7, 6),
+        };
         files.Children.Add(_saveJson);
         Grid.SetColumn(_loadJson, 2);
         files.Children.Add(_loadJson);
-        state.Children.Add(files);
+        stateBox.Children.Add(files);
         Grid.SetRow(state, 1);
         layout.Children.Add(state);
 

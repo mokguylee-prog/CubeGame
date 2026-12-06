@@ -233,6 +233,35 @@ public partial class LayerControlTests
             .Intersects(middle.Inflate(CubeRenderer.ObstacleGap - 0.5)));
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(5)]
+    public void Cube_position_and_face_buttons_stay_still_while_layers_turn_during_playback(int size)
+    {
+        var cube = new CubeNxN(size); CubeColorScheme.ResetForPlay(cube);
+        var renderer = new CubeRenderer { Obstacle = new Rect(490, 10, 360, 264) }; // step panel at the board's top-right
+        renderer.FaceButtonBounds(1160, 900, cube);
+        renderer.SnapLayout(); // settle beside the panel first
+        Assert.NotEqual(default, renderer.LayoutShift);
+        var still = renderer.InspectionLayoutBounds(1160, 900, cube);
+        var buttons = renderer.FaceButtonBounds(1160, 900, cube);
+        var shift = renderer.LayoutShift;
+        foreach (var axis in Enum.GetValues<LayerAxis>())
+        foreach (int layer in new[] { cube.Layers[0], cube.Layers[^1] })
+        foreach (float progress in new[] { 0.2f, 0.5f, 0.8f })
+        {
+            var turn = new LayerTurnAnimation(axis, layer, true);
+            turn.Advance(progress);
+            // The turning layer sticks out of the cube, but the layout uses the unturned cube.
+            var during = renderer.InspectionLayoutBounds(1160, 900, cube, turn);
+            Assert.Equal(still.Center.X, during.Center.X, 3); Assert.Equal(still.Center.Y, during.Center.Y, 3);
+            renderer.AdvanceLayout(0.016f);
+            Assert.Equal(shift, renderer.LayoutShift);
+            var duringButtons = renderer.FaceButtonBounds(1160, 900, cube, turn);
+            foreach (var (face, rect) in buttons) Assert.Equal(rect, duringButtons[face]);
+        }
+    }
+
     [Fact]
     public void Opening_a_hidden_face_keeps_its_close_button_where_it_was_pressed()
     {

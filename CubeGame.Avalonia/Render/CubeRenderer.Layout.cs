@@ -75,7 +75,7 @@ public partial class CubeRenderer
 
     private void ApplyObstacleLayout(InspectionScene scene, int w, int h)
     {
-        var bounds = scene.Bounds;
+        var bounds = scene.LayoutBounds;
         (_layoutTargetShift, _layoutTargetScale) = AvoidObstacle(bounds, LayoutArea(w, h), Obstacle);
         if (_layoutShift == default && _layoutScale == 1) return;
         var center = bounds.Center;
@@ -92,5 +92,6 @@ public partial class CubeRenderer
         MoveFaces(scene.Body); MoveFaces(scene.Peek);
         for (int i = 0; i < scene.Outline.Count; i++) scene.Outline[i] = Move(scene.Outline[i]);
         scene.HingeStart = Move(scene.HingeStart); scene.HingeEnd = Move(scene.HingeEnd);
+        if (scene.StableBounds is { } stable) scene.StableBounds = MapRect(stable, Move);
     }
 }

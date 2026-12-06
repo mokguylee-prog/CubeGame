@@ -59,7 +59,14 @@ public partial class CubeRenderer
         public FaceDir? AttachedTo;
         public List<FaceData> PaintOrder => Body.Concat(Peek).OrderByDescending(f => f.Depth).ToList();
         public Rect Bounds => BoundsOf(Body.Concat(Peek).SelectMany(f => f.Points).Concat(Outline));
+        // 층 회전 중에는 돌아가는 층이 튀어나와 Bounds가 매 프레임 바뀝니다. 위치 맞춤·버튼 배치는
+        // 회전하지 않은 큐브의 범위를 써서, 순방향/역방향 재생 중 큐브 중심이 흔들리지 않게 합니다.
+        public Rect? StableBounds;
+        public Rect LayoutBounds => StableBounds ?? Bounds;
     }
+
+    // 위치 맞춤 변환(평행 이동 + 균일 배율)을 사각형에도 똑같이 적용합니다.
+    private static Rect MapRect(Rect r, Func<Point, Point> map) => new(map(r.TopLeft), map(r.BottomRight));
 
     private static Rect BoundsOf(IEnumerable<FaceData> faces) => BoundsOf(faces.SelectMany(f => f.Points));
     private static Rect BoundsOf(IEnumerable<Point> source)
@@ -152,6 +159,12 @@ public partial class CubeRenderer
                     Points = Inset(points, 0.88), Depth = depth / 4 });
             }
         }
+        if (turn is not null)
+        {
+            var still = BuildMainFaces(w, h, cube, null, View);
+            scene.StableBounds = BoundsOf(still.SelectMany(f => f.Points)
+                .Concat(scene.Peek.SelectMany(f => f.Points)).Concat(scene.Outline));
+        }
         FitInspectionScene(scene, w, h);
         return scene;
     }
@@ -171,7 +184,7 @@ public partial class CubeRenderer
             area = new Rect(viewport.Left + left, viewport.Top + 58,
                 Math.Max(80, viewport.Width - left - right), Math.Max(120, viewport.Height - 116));
         }
-        var bounds = scene.Bounds;
+        var bounds = scene.LayoutBounds;
         if (bounds.Width <= 0 || bounds.Height <= 0 || area.Contains(bounds)) { ApplyObstacleLayout(scene, w, h); return; }
         double scale = Math.Min(1, Math.Min(area.Width / bounds.Width, area.Height / bounds.Height));
         Point Fit(Point p) => area.Center + (p - bounds.Center) * scale;
@@ -186,6 +199,7 @@ public partial class CubeRenderer
         FitFaces(scene.Body); FitFaces(scene.Peek);
         for (int i = 0; i < scene.Outline.Count; i++) scene.Outline[i] = Fit(scene.Outline[i]);
         scene.HingeStart = Fit(scene.HingeStart); scene.HingeEnd = Fit(scene.HingeEnd);
+        if (scene.StableBounds is { } stable) scene.StableBounds = MapRect(stable, Fit);
         ApplyObstacleLayout(scene, w, h);
     }
 
@@ -201,7 +215,7 @@ public partial class CubeRenderer
     {
         if (w < 900 || h < 700) return new Dictionary<FaceDir, Rect>();
         var viewport = InspectionViewport(w, h);
-        var assembly = scene.Bounds;
+        var assembly = scene.LayoutBounds;
         const double width = 96, height = 32, gap = 18, clearance = 8;
         Rect At(double x, double y) => new(Math.Clamp(x, viewport.Left, viewport.Right - width),
             Math.Clamp(y, viewport.Top, viewport.Bottom - height), width, height);
@@ -254,6 +268,10 @@ public partial class CubeRenderer
     }
 
     internal Rect InspectionBodyBounds(int w, int h, CubeNxN cube) => BoundsOf(BuildInspectionScene(w, h, cube).Body);
+    internal Rect InspectionLayoutBounds(int w, int h, CubeNxN cube, LayerTurnAnimation? turn = null)
+        => BuildInspectionScene(w, h, cube, turn).LayoutBounds;
+    internal IReadOnlyDictionary<FaceDir, Rect> FaceButtonBounds(int w, int h, CubeNxN cube, LayerTurnAnimation? turn)
+        => FaceButtonBounds(w, h, BuildInspectionScene(w, h, cube, turn));
     internal Rect InspectionFaceBounds(int w, int h, CubeNxN cube) => BoundsOf(BuildInspectionScene(w, h, cube).Peek);
     internal (Point Start, Point End, IReadOnlyList<Point> Outline, FaceDir? AttachedTo) InspectionHinge(int w, int h, CubeNxN cube)
     {

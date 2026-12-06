@@ -371,7 +371,7 @@ LBL은 **4·5·6·7단계를 포함한 각 단계 수순을 빈 줄로 분리**�
 
 스텝 패널(`UI/PlaybackBanner`) BG ARGB235,10,18,36,border70,170,255 1.5,radius10,padding12,0,12,10,Width360,내용은 Dark ThemeVariantScope. 맨 위 손잡이 Border 높이22,BG28,52,88,위쪽 radius9,SizeAll 커서,`⠿  스텝 · 끌어서 이동`11px,접근성 이름 `스텝 패널 이동 손잡이`. 손잡이 PointerPressed(좌)에서 capture,이동량만큼 Margin.Left/Top을 옮긴다. MoveTo는 x를[300,W−300−폭]으로(공간 부족 시[0,W−폭]),y를[0,H−max(실제높이,250)]으로 clamp한다. 사용자 위치(드래그·저장값)는 desired로 따로 보관하고 부모·자기 SizeChanged마다 desired에서 다시 clamp하므로,시작 중 창이 잠시 작아도 저장 위치를 잃지 않는다. 저장값이 없으면 보드 오른쪽 위(W−300−폭−10,10)에 붙는다. 드래그 종료 때 위치를 `ui-settings.json`에 저장하고 시작 시 복원한다.
 
-큐브 회피: CubeView tick마다 `renderer.Obstacle`=보이는 스텝 패널 Bounds. FitInspectionScene 뒤 `AvoidObstacle(scene.Bounds,LayoutArea=(306,8,w−612,h−82),obstacle)`: footprint=bounds 좌우114·상하50(숨은 면 버튼 자리) 확장이 장애물+18과 겹칠 때만,장애물 위/아래/왼쪽/오른쪽 영역에서 scale=min(1,(영역−버튼자리)/bounds)이 가장 큰 곳(차이0.02 이내면 이동거리 최소)으로 이동량·배율을 정한다. 현재값은 1−e^(−14·dt)로 목표에 다가가며 몸체·펼친 면·외곽선·힌지·버튼·선택에 같은 변환을 쓴다. 배경 터널 중심도 같은 이동량을 따른다.
+큐브 회피: CubeView tick마다 `renderer.Obstacle`=보이는 스텝 패널 Bounds. FitInspectionScene 뒤 `AvoidObstacle(scene.Bounds,LayoutArea=(306,8,w−612,h−82),obstacle)`: footprint=bounds 좌우114·상하50(숨은 면 버튼 자리) 확장이 장애물+18과 겹칠 때만,장애물 위/아래/왼쪽/오른쪽 영역에서 scale=min(1,(영역−버튼자리)/bounds)이 가장 큰 곳(차이0.02 이내면 이동거리 최소)으로 이동량·배율을 정한다. 현재값은 1−e^(−14·dt)로 목표에 다가가며 몸체·펼친 면·외곽선·힌지·버튼·선택에 같은 변환을 쓴다. 배경 터널 중심도 같은 이동량을 따른다. 층 회전 중에는 돌아가는 층이 튀어나와 범위가 프레임마다 바뀌므로,위치 맞춤(FitInspectionScene·AvoidObstacle)과 숨은 면 버튼은 회전하지 않은 큐브로 구한 `StableBounds`(`LayoutBounds`)를 쓴다. 그래서 순방향/역방향 재생 중 큐브 중심·버튼이 움직이지 않는다.
 
 단계12,순번22 Bold. `p / total회 · 남은 n회`(수순 없으면 `수순 없음`); in-flight 포함. 준비·완료 후·해법 계산 중·섞기 중에 표시하고 그 외에는 숨긴다. pause테두리200,150,60,역방향 재생 테두리230,150,50.
 

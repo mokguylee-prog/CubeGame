@@ -12,8 +12,12 @@ fi
 
 cd "$ROOT_DIR"
 
+python3 scripts/build-version.py prepare
+
 echo "Building CubeGame.Avalonia..."
 dotnet build "$PROJECT" /property:GenerateFullPaths=true /consoleloggerparameters:NoSummary
+
+python3 scripts/build-version.py commit
 
 echo "Launching CubeGame.app..."
 open -n "$ROOT_DIR/CubeGame.app"

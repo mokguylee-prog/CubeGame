@@ -29,9 +29,9 @@
 ## 1. 제품 범위와 불변 조건
 
 - C#/.NET 9 + Avalonia 12.0.3 데스크톱 앱이다. `DrawingContext`에 직접 3D를 투영한다.
-- 3×3·4×4·5×5를 지원한다. 시작 선택 크기는 항상 3×3이다. 크기별 배치와 시점을 별도로 저장한다.
+- 3×3·4×4·5×5를 지원한다. 시작·초기화 크기는 마지막 선택 크기다. 선택 이력이 없으면 3×3이며, 이전 데스크톱 저장만 있으면 가장 최근의 정상 저장 파일 크기로 복원한다. 크기별 배치와 시점을 별도로 저장한다.
 - 표준 모델은 U 흰색 / D 노랑 / F 녹색 / B 파랑 / R 빨강 / L 주황. **GUI 초기 배치**는 모델을 전체 회전해 U 흰색 / F 주황 / R 녹색으로 만든다.
-- **보기 변경**은 `시점 초기화`, `녹색 정면`, `녹색 왼쪽 · 빨강 오른쪽` 세 버튼이다. 첫 버튼은 주황 F·녹색 R, 뒤의 두 버튼은 녹색 F·빨강 R 수순 기준을 자동 선택한다.
+- **보기 변경** 첫 행은 `시점 초기화`, `녹색 정면` 두 버튼이며, 다음 넓은 행에는 `180° 반전`이 있다. 자동 회전과 큐브 초기화도 같은 그룹에 있다. 첫 보기 버튼은 주황 F·녹색 R, 두 번째는 녹색 F·빨강 R 수순 기준을 선택한다. 녹색 왼쪽·빨강 오른쪽 선택 버튼은 없다.
 - 보기·줌·숨은 면 펼치기는 물리 배치와 기록을 바꾸지 않는다. 시점 초기화와 큐브 초기화는 서로 다른 동작이다.
 - 스티커 하나를 눌러 편집한다. 센터는 고정이다. 면 전체 재색칠이나 사용자별 특정 칸 보정은 없다.
 - 3×3은 직접 지정한 칸을 누적 제약으로 기억하고 합법적인 전체 조각 배치를 계산한다. 4×4·5×5는 같은 종류 조각의 합법적인 3순환으로 편집한다.
@@ -60,12 +60,14 @@
 
 `CubeGame.sln`에는 **CubeGame.Avalonia와 CubeGame.Tests 두 프로젝트**를 포함한다. Debug/Release × Any CPU/x64/x86 솔루션 구성을 각 프로젝트 Any CPU에 연결한다. 앱은 `[assembly: InternalsVisibleTo("CubeGame.Tests")]`를 선언한다.
 
+하단 왼쪽 앱 버전은 `AppVersion.Display`로 표시한다. `version.txt`를 `CubeGame.BuildVersion` 이름으로 임베드하고 읽는다. `run-avalonia.sh`는 빌드 전 `scripts/build-version.py prepare`, 성공 후 `commit`을 실행한다. Python은 `Asia/Seoul` 날짜 `YYYYMMDD`와 `build-version.json`의 같은 날짜 마지막 성공 번호+1을 `NNN`(001–999)로 준비한다. 다른 날짜면001이다. 준비는 `version.txt`만 갱신하며, 성공한 경우에만 `{date,build}` 카운터를 기록한다. 현재 초기 버전 파일은 `20261206_001`이다.
+
 ### 2.2 경로와 책임
 
 ```text
 CubeGame.sln
 CubeGame.Avalonia/
-  Program.cs, App.axaml, App.axaml.cs
+  Program.cs, App.axaml, App.axaml.cs, AppVersion.cs
   MainWindow.axaml, MainWindow.cs, app.manifest, CubeGame.Avalonia.csproj
   build-app-bundle.sh, Properties/AssemblyInfo.cs, Math/Vector3.cs
   Scene/{Cubie,CubeNxN,Cube3x3,LayerAxis,CubeFaceLayout,CubeColorScheme}.cs
@@ -77,7 +79,7 @@ CubeGame.Avalonia/
   AI/{LocalCubeSolver,LocalModelSetup,LayerByLayerSolver,LblCubeSolver,ReductionSolver}.cs
   AI/{CfopSolver,CfopCubeSolver,TeachingCubeSolver}.cs
   AI/{SolveController,CubeSolvePanel,SolutionPanelOverlay,SolutionNotationLayout}.cs
-  Game/{CubeStateStore,UiSettingsStore}.cs
+  Game/{CubeStateStore,UiSettingsStore,CubeSizeStore}.cs
   UI/{Overlay,CubeSizePanel,ScramblePanel,ViewPresetPanel,LayerControlPanel}.cs
   UI/{FacePeekPanel,StickerColorPicker,PlaybackBanner,SolvingGuide,SolvingGuideWindow}.cs
   Assets/{icon.png,icon.icns,Guide/*.png}
@@ -86,7 +88,8 @@ ai/{solve_cube,nxn_cube,reduction,prepare_model}.py
 ai/{requirements.txt,model-manifest.json,THIRD_PARTY_NOTICES.md}
 docs/SOLVING_GUIDE.md, docs/img/*.svg
 docs/{make_cube_svgs,render_guide_assets}.py
-run-avalonia.sh, setup-local-ai.sh, README.md, SPEC.md, AGENTS.md
+run-avalonia.sh, setup-local-ai.sh, scripts/build-version.py
+version.txt, build-version.json, README.md, SPEC.md, AGENTS.md
 ```
 
 네임스페이스는 `CubeGame.Avalonia.Scene/Render/Game/AI/UI`로 나눈다. 예외로 `Math/Vector3.cs`의 Vector3는 `CubeGame.Avalonia`에 둔다. `PointF`는 Render, `FaceDir`는 Scene이다. Cube3x3는 CubeNxN(3)의 호환 파생형이다. MainWindow는 조작·타이머·native 컨트롤 연결, 모델은 정수 회전, renderer는 비파괴 시점, SolveController는 비동기 검증과 재생 상태를 맡는다.
@@ -127,7 +130,7 @@ Windows manifest identity=CubeGame.Avalonia.Desktop version1.0.0.0, supportedOS=
 | 4 | Front/F | (0,0,−1) | G | O |
 | 5 | Back/B | (0,0,+1) | B | R |
 
-LayerAxis X=0,Y=1,Z=2. CubeViewPreset Reference=0,GreenFront=1,GreenRed=2.
+LayerAxis X=0,Y=1,Z=2. CubeViewPreset Reference=0,GreenFront=1,GreenRed=2. GreenRed는 기존 저장 데이터 및 좌표계 호환용이며 UI 선택 버튼은 없다.
 
 | 선택 순서/이름 | 코드 | RGB | ARGB |
 |---|---|---|---|
@@ -226,7 +229,7 @@ move의 양의 축 벡터를 변환한 결과가 sign·새축이면 layer*=sign,
 |---|---|---|
 | Reference | 현재 센터의 흰 U·주황 F·녹색 R 프레임(`ReferenceFront`). 센터가 표준이면 Identity 인스턴스,판별 불가(혼합 센터)면 Identity | 프레임 좌표에 기본 기울기(Identity면 ResetViewAngle과 동일) |
 | GreenFront | 현재 녹색 프레임 | 프레임 좌표에 RotateX(−25°)→RotateY(+20°). 원근(가장자리 약18°)을 보정해 화면에서 약15° 기울어 보이며 윗면·오른쪽 면이 살짝 보인다 |
-| GreenRed | 현재 녹색 프레임 | 프레임 좌표에 기본 기울기 |
+| GreenRed (구형 저장 호환) | 현재 녹색 프레임 | 프레임 좌표에 기본 기울기. 새 UI 선택 버튼 없음 |
 
 ActiveFrame=Enabled?GreenFrame:ReferenceFrame. Reference는 실패하지 않는다. ReferenceFrame이 Identity가 아니면 `ReferenceNotationFrame:int[9]`로 저장·복원하고(없으면 Identity),상태 코드·라벨·수순 표시·입력 변환은 ActiveFrame을 그대로 따른다. RestoreSelectedView는 Reference일 때도 센터에서 다시 잡는다.
 
@@ -234,7 +237,7 @@ ActiveFrame=Enabled?GreenFrame:ReferenceFrame. Reference는 실패하지 않는�
 
 보기 버튼은 카메라를 즉시 바꾸지 않는다. 적용 전 basis를 기억하고 목적지를 설정·저장한 뒤 `AnimateViewFrom(prev)`로 R=Σto_i⊗from_i의 축·각(가장 짧은 회전,≈π는 (R+I)/2로 축)을 0.45초 smoothstep으로 Rodrigues 회전한다. CaptureView는 애니메이션 중에도 목적지를 돌려주고,Rotate·반전·RestoreView·ResetViewAngle·SetViewPreset은 남은 애니메이션을 목적지에서 끝낸다.
 
-**180° 반전**(보기 패널 첫 줄 셋째 칸)은 preset이 아니다. 큐브를 위아래로 뒤집어(흰색↔노랑) 보여 준다. `UpsideDownFlipAxis`=화면 Y 성분이 가장 큰 축(위아래)을 제외하고 화면 Z(깊이) 성분이 가장 큰 큐브 축(정면). `RotateAboutModelAxis(axis,δ)`는 view basis에서 그 축을 제외한 두 열 a=(k+1)%3,b=(k+2)%3을 va'=va·cos+vb·sin,vb'=vb·cos−va·sin으로 바꿔 모델 축 둘레 회전처럼 보이게 한다. 정면 면·기울기는 유지되고 위/아래·좌/우 면이 바뀐다. 틱당 최대0.13rad 애니메이션,누를 때마다 +π 누적(진행 중에는 같은 축),끝나면 저장한다. 기준·preset·선택표시·배치·해법은 바꾸지 않으며 preset 선택·JSON 불러오기는 진행 중 반전을 취소한다. 숨은 면/색상창을 닫고 자동 회전을 끈다.
+**180° 반전**(보기 패널 두 번째 버튼 행 전체 폭)은 preset이 아니다. 큐브를 위아래로 뒤집어(흰색↔노랑) 보여 준다. `UpsideDownFlipAxis`=화면 Y 성분이 가장 큰 축(위아래)을 제외하고 화면 Z(깊이) 성분이 가장 큰 큐브 축(정면). `RotateAboutModelAxis(axis,δ)`는 view basis에서 그 축을 제외한 두 열 a=(k+1)%3,b=(k+2)%3을 va'=va·cos+vb·sin,vb'=vb·cos−va·sin으로 바꿔 모델 축 둘레 회전처럼 보이게 한다. 정면 면·기울기는 유지되고 위/아래·좌/우 면이 바뀐다. 틱당 최대0.13rad 애니메이션,누를 때마다 +π 누적(진행 중에는 같은 축),끝나면 저장한다. 기준·preset·선택표시·배치·해법은 바꾸지 않으며 preset 선택·JSON 불러오기는 진행 중 반전을 취소한다. 숨은 면/색상창을 닫고 자동 회전을 끈다.
 
 선택 뒤 센터 이동으로 프레임을 자동 갱신하지 않는다. preset을 드래그 카메라와 별도 저장한다. 초기화·크기 전환은 RestoreSelectedView로 preset과 기준을 함께 적용한다. 혼합4×4 센터면 저장한 프레임을 유지한다. 시작 시 저장 카메라는 그대로 복원하고 자동 회전은 꺼둔다.
 
@@ -327,7 +330,7 @@ body+flap+외곽 bounds가 영역 밖이면 scale=min(1,areaW/boundsW,areaH/boun
 | **해법 도움말** | **(20,46),254×32** | 해법 도움말 (H),13px,BG35,48,73 |
 | 크기 | (20,96),254×30 | 3×3 / 4×4 / 5×5,열 *,6,*,6,* |
 | 섞기 | (10,134),278×198 | 고정/랜덤,회전으로 섞기/Quick 섞기 |
-| 보기 변경 | (10,340),278×98 | 제목,첫 줄 시점 초기화/녹색 정면/180° 반전,다음 줄 녹색 왼쪽 · 빨강 오른쪽 |
+| 보기 변경 | (10,340),278×188 | 제목,첫 줄 시점 초기화/녹색 정면,다음 줄 전체 폭 180° 반전,그 아래 자동 회전/큐브 초기화. 열 *,6,*; 행 18,4,28,4,28,17,34,8,34 |
 | 자동 회전 | (20,446),254×34 | 자동 회전: 꺼짐/켜짐 |
 | 큐브 초기화 | (20,488),254×34 | 배치·기록·조건 초기화 |
 | 층 회전 | (10,532),278×146 | 제목+역방향 안내+3행×N버튼 |
@@ -336,7 +339,7 @@ body+flap+외곽 bounds가 영역 밖이면 scale=min(1,areaW/boundsW,areaH/boun
 | 풀이 | 우측Width288,Margin(0,12,12,12),세로stretch | 모드·동작·상태코드·수순 |
 | 현재 정면 | (cx−45,h−64),12px | 현재 정면: F/R/B/L/U/D,펼침 중 숨김 |
 | 줌 | 중앙,bottom34,좌우여백300,12px | 휠 확대/축소 · 100% / 숨은 면 편집 중 · 접으면 원래 크기로 복귀 |
-| 서명 | (20,h−20),12 Bold | 이다안 큐브 by 월평동 이상목 |
+| 서명·버전 | (20,h−20),12 Bold | 이다안 큐브 by 월평동 이상목 · YYYYMMDD_NNN. 타이틀바에는 버전을 넣지 않는다 |
 
 왼쪽은 도움말→크기→섞기→보기→자동·초기화→층 순서다. 도움말은 **좌상단**이다.
 
@@ -859,6 +862,8 @@ ReferenceVersion이 없는0이고 센터가 R G/L B/U Y/D W/F R/B O인 구형 �
 
 크기 선택 시3보다 크면 uniform center groups를 U W/F O/R G 배치로 **proper 전체 회전 BFS** 정렬한다. 각 면 센터색이 혼합이면 손대지 않는다. 목표와 같으면 회전하지 않는다. 색6배열을 X/Y/Z true로 돌리는 BFS로 목표를 찾고 그 경로를 모든 층에 적용한다. 이후 선택 preset/기준을 다시 맞춘다. 크기를 바꾸면 해당 크기 저장 상태는 읽지만 세션 기록은 새로 시작한다.
 
+`CubeSizeStore`는 같은 상태 폴더의 `last-size`에 3/4/5 정수를 저장한다. MainWindow는 이를 먼저 읽고 큐브·솔버·크기 및 층 버튼을 해당 크기로 초기화한 뒤 그 크기의 배치를 로드한다. 크기 선택/JSON 입력/큐브 저장 때 현재 크기를 함께 저장한다. 파일이 없는 기존 데스크톱 설치는 cube-state.json/cube-state-4.json/cube-state-5.json 중 Size가 파일명과 맞는 가장 최근 UTC 수정 파일을 참고한다. 잘못된 값/읽기 실패는 시작 시3,초기화 시현재 크기를 유지한다. 초기화는 last-size 재읽기→진행 중 회전·반전·섞기·풀이 중단→해당 크기의 완성 배치→선택 보기·표기 복원→모든 크기 UI 동기화→자동 저장 순서다.
+
 ### 14.3 JSON 내보내기·불러오기
 
 `CubeStateStore.Serialize`는 위 CubeSaveData에 `SavedAt:"yyyy-MM-dd HH:mm:ss"`와 `StateCode:{U,D,L,R,B,F → "행|행|…"}`(CaptureFaces를 N글자씩 `|`로 나눈 고정 실제 면 코드)를 더해 쓴다. 빈 스티커로 코드화에 실패하면 StateCode=null. 자동 저장 파일도 같은 형식이며 기존 Load는 추가 필드를 무시한다.
@@ -1022,7 +1027,7 @@ DOTNET_ROOT="$HOME/.local/share/dotnet9" "$HOME/.local/share/dotnet9/dotnet" tes
 
 ### 16.3 자동 검수 계약
 
-테스트는 기능의 핵심 실패를 독립적으로 확인한다. 현재 suite는 아래 파일들로 나뉘며 **전체243개 통과/실패0/skip0**를 확인했다. 신경망 관련 테스트까지 재현하려면13절의 모델/venv가 준비되어야 한다. 모델 없는 LBL·기하 테스트도 별도로 실행 가능하다. SPEC의 자산 복원 예제도 빈 임시 디렉터리에서 실제 실행해30개 고정 자산의 다운로드·해시 검사와 도움말 본문 원상복원을 확인했다.
+테스트는 기능의 핵심 실패를 독립적으로 확인한다. 현재 suite는 아래 파일들로 나뉘며 이번 변경에서는 **Category!=LocalModel 252개 통과/실패0/skip0**를 확인했다. 신경망 관련 테스트까지 재현하려면13절의 모델/venv가 준비되어야 한다. 모델 없는 LBL·기하 테스트도 별도로 실행 가능하다. SPEC의 자산 복원 예제도 빈 임시 디렉터리에서 실제 실행해30개 고정 자산의 다운로드·해시 검사와 도움말 본문 원상복원을 확인했다.
 
 | 테스트 영역/파일 | 반드시 확인할 결과 |
 |---|---|
@@ -1288,8 +1293,8 @@ python3 docs/make_cube_svgs.py   # CubeGame 폴더에서 실행, 표준 라이�
 ~~~~markdown
 ## 프로그램 조작
 
-- 기본 크기는 **3×3**입니다. 왼쪽 **3×3 / 4×4 / 5×5** 버튼으로 선택합니다.
-- **실물 기준 방향:** 좌상단 **기본 방향**에 표시된 U/F/R에 맞춰 실물 큐브를 잡고 수순을 따라 돌립니다. 시점 초기화는 흰색 위·주황 앞·녹색 오른쪽, 두 녹색 보기 버튼은 흰색 위·녹색 앞·빨강 오른쪽 기준을 적용합니다. 마우스·방향키로 둘러볼 때는 선택한 기준을 유지합니다.
+- 왼쪽 **3×3 / 4×4 / 5×5** 버튼으로 크기를 선택합니다. 초기화와 앱 재실행에는 마지막 선택 크기를 사용하며, 처음 사용할 때는 **3×3**입니다.
+- **실물 기준 방향:** 좌상단 **기본 방향**에 표시된 U/F/R에 맞춰 실물 큐브를 잡고 수순을 따라 돌립니다. 시점 초기화는 흰색 위·주황 앞·녹색 오른쪽, 녹색 정면 버튼은 흰색 위·녹색 앞·빨강 오른쪽 기준을 적용합니다. 마우스·방향키로 둘러볼 때는 선택한 기준을 유지합니다.
 - 크기별 큐브 상태는 따로 저장합니다. 크기를 바꾸면 이동 기록은 새로 시작합니다.
 - 왼쪽 층 회전 버튼은 보기 버튼으로 선택한 기준을 따릅니다. 제목에 주황/녹색 정면 기준을 표시합니다. **왼쪽 클릭**은 정방향, **오른쪽 클릭 / Shift+왼쪽 클릭**은 역방향입니다.
 - 방향키: 큐브를 보는 방향 회전
@@ -1299,7 +1304,9 @@ python3 docs/make_cube_svgs.py   # CubeGame 폴더에서 실행, 표준 라이�
 - `J` / `K` / `L`: 화면 기준 왼쪽 / 가운데 / 오른쪽층 회전
 - `Shift` + 층 키: 반대 방향 회전
 - `T`: 자동 보기 회전
-- **시점 초기화 / 녹색 정면 / 녹색 왼쪽 · 빨강 오른쪽**: 보기와 회전 표기 기준을 함께 바꿉니다. 녹색 정면은 녹색 면을 정면 중앙에서 보고 흰색이 위를 향합니다. 녹색·빨강은 녹색이 왼쪽, 빨강이 오른쪽에 보입니다. 두 녹색 버튼은 녹색 F·빨강 R로, 시점 초기화는 주황 F·녹색 R로 자동 전환합니다. 체크박스는 없습니다. 좌상단 안내·층 회전·해법·직접 입력·면 이름이 같은 기준을 사용하며 자동 회전을 멈춥니다. 색 배치·직접 지정 조건·배율·해법 진행·회전 기록은 유지됩니다.
+- **시점 초기화 / 녹색 정면**: 보기와 회전 표기 기준을 함께 바꿉니다. 녹색 정면은 녹색 면을 정면 중앙에서 보고 흰색이 위를 향합니다. 녹색 정면은 녹색 F·빨강 R로, 시점 초기화는 주황 F·녹색 R로 자동 전환합니다. 체크박스는 없습니다. 좌상단 안내·층 회전·해법·직접 입력·면 이름이 같은 기준을 사용하며 자동 회전을 멈춥니다. 색 배치·직접 지정 조건·배율·해법 진행·회전 기록은 유지됩니다.
+- **180° 반전**: 보기 변경의 아래쪽 넓은 버튼입니다. 정면을 유지하면서 큐브를 위아래로 뒤집어 봅니다. 한 번 더 누르면 돌아오며 실제 색 배치·수순·회전 표기는 바뀌지 않습니다.
+- **버전 정보**: 화면 하단 왼쪽에 `년월일_빌드번호` 형식으로 표시합니다.
 - **안 보이는 면 펼쳐 보기:** 시점에 따라 숨은 세 면만 버튼으로 표시합니다. 주황 정면 기준에서는 오른쪽 면이 보이면 왼쪽 버튼=L·오른쪽 버튼=B, 왼쪽 면이 보이면 왼쪽 버튼=B·오른쪽 버튼=R입니다. 녹색 보기 버튼을 누르면 면 이름도 녹색 정면 기준으로 바뀝니다. 위·아래도 숨은 반대쪽 면만 표시합니다. 면은 큐브의 공유 모서리에 붙어 문처럼 열리고 인접 면에서 약 45도 꺾여 보입니다. 시점 초기화에서 B면은 오른쪽 뒤 모서리에 연결됩니다. 펼친 칸을 눌러 색을 바꿀 수 있습니다. 같은 버튼·Esc로 접고 시점을 돌리면 자동으로 접힙니다. 배치와 회전 기록은 유지됩니다.
 - **4×4·5×5 초기 보기:** 크기 선택 시 균일한 센터를 전체 회전으로 흰색 위·주황색 앞·녹색 오른쪽에 맞추고 기본 각도를 적용합니다. 섞인 센터는 유지합니다.
 - 모서리·꼭짓점의 색 칸 왼쪽 클릭: 3×3은 직접 지정한 칸을 기억하고, 실제 조각의 색 조합·방향·교환 조건에 맞춰 나머지를 계산합니다. 같은 색을 다시 선택해도 그 칸을 확정합니다. 미지정 칸은 가능한 배치 중 하나이므로 실물과 다르면 추가로 지정하세요. 불가능한 입력은 적용하지 않습니다. 선택창에서 이 칸 또는 전체 입력 조건을 해제할 수 있으며 해제만으로 색은 바뀌지 않습니다. 중심색은 고정이고, 실제 색 변경 후 해법·회전 기록은 초기화됩니다. 4×4·5×5는 같은 종류 조각의 합법적인 3순환 편집을 사용합니다.
@@ -1309,7 +1316,7 @@ python3 docs/make_cube_svgs.py   # CubeGame 폴더에서 실행, 표준 라이�
 
 **고정 회전**은 입력한 횟수만큼 매번 섞습니다. **랜덤 회전**은 최소~최대 범위(양 끝 포함)에서 누를 때마다 횟수를 정합니다. 범위가 두 값 이상이면 직전 랜덤 횟수와 다르게 정합니다. 각 회전은 90° 기준이며, 회전 수는 1~1000회로 설정할 수 있습니다.
 
-여러 번 섞은 기록은 누적됩니다. 고정 20회로 두 번 섞으면 40회의 회전 기록이 남습니다. **큐브 초기화**는 큐브·기록·직접 지정한 색상 조건을 함께 초기화하고, 선택한 보기와 회전 기준을 다시 적용합니다. 녹색 정면은 정면 보기로, 녹색·빨강은 두 면이 함께 보이는 보기로 돌아갑니다. 배율은 100%가 되고 자동 회전은 꺼집니다. 시작할 때도 자동 회전은 꺼져 있어 저장한 각도가 유지됩니다.
+여러 번 섞은 기록은 누적됩니다. 고정 20회로 두 번 섞으면 40회의 회전 기록이 남습니다. **큐브 초기화**는 큐브·기록·직접 지정한 색상 조건을 함께 초기화하고, 선택한 보기와 회전 기준을 다시 적용합니다. 녹색 정면을 선택했다면 녹색 정면 보기로 돌아갑니다. 배율은 100%가 되고 자동 회전은 꺼집니다. 시작할 때도 자동 회전은 꺼져 있어 저장한 각도가 유지됩니다.
 
 ### 네 가지 풀이 방식
 

@@ -9,16 +9,20 @@ using CubeGame.Avalonia.Render;
 
 namespace CubeGame.Avalonia.UI;
 
-/// <summary>Three presets select the view and notation reference in the 보기 변경 group.</summary>
+/// <summary>View presets, auto rotation and cube reset share the 보기 변경 group.</summary>
 public sealed class ViewPresetPanel : Border
 {
     private readonly Dictionary<CubeViewPreset, Button> _buttons = new();
 
     private readonly Button _flip;
+    private readonly Button? _autoRotate;
+    private bool? _shownAutoRotate;
 
-    public ViewPresetPanel(Action<CubeViewPreset> choose, Action? flip = null)
+    public ViewPresetPanel(Action<CubeViewPreset> choose, Action? flip = null,
+        Action? toggleAutoRotate = null, Action? resetCube = null)
     {
-        Width = 278; Height = 98;
+        bool hasActions = toggleAutoRotate is not null || resetCube is not null;
+        Width = 278; Height = hasActions ? 188 : 98;
         Margin = new Thickness(10, 340, 0, 0);
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
@@ -26,22 +30,21 @@ public sealed class ViewPresetPanel : Border
         BorderBrush = new SolidColorBrush(Color.FromRgb(60, 90, 135));
         BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(8);
-        Padding = new Thickness(9, 6);
+        Padding = hasActions ? new Thickness(9, 6, 9, 5) : new Thickness(9, 6);
         var layout = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*"),
-            RowDefinitions = new RowDefinitions("18,4,28,4,28"),
+            ColumnDefinitions = new ColumnDefinitions("*,6,*"),
+            RowDefinitions = new RowDefinitions(hasActions ? "18,4,28,4,28,17,34,8,34" : "18,4,28,4,28"),
         };
         Child = layout;
         var title = new TextBlock
         {
             Text = "보기 변경", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White,
         };
-        Grid.SetColumnSpan(title, 5);
+        Grid.SetColumnSpan(title, 3);
         layout.Children.Add(title);
         Add("시점 초기화", CubeViewPreset.Reference, 0, 2);
         Add("녹색 정면", CubeViewPreset.GreenFront, 2, 2);
-        Add("녹색 왼쪽 · 빨강 오른쪽", CubeViewPreset.GreenRed, 0, 4, 5);
         _flip = new Button
         {
             Content = "180° 반전", FontSize = 12, Padding = new Thickness(3),
@@ -56,9 +59,34 @@ public sealed class ViewPresetPanel : Border
             "한 번 더 누르면 원래 보기로 돌아옵니다. " +
             "회전 표기 기준·색상·해법 진행·회전 기록은 바뀌지 않습니다.");
         _flip.Click += (_, _) => flip?.Invoke();
-        Grid.SetColumn(_flip, 4); Grid.SetRow(_flip, 2);
+        Grid.SetColumn(_flip, 0); Grid.SetColumnSpan(_flip, 3); Grid.SetRow(_flip, 4);
         layout.Children.Add(_flip);
+        if (hasActions)
+        {
+            _autoRotate = AddAction("자동 회전: 꺼짐", toggleAutoRotate, 6);
+            ToolTip.SetTip(_autoRotate, "큐브 시점의 자동 회전을 켜거나 끕니다.");
+            var reset = AddAction("큐브 초기화", resetCube, 8);
+            ToolTip.SetTip(reset, "마지막으로 선택한 크기의 큐브를 완성 상태로 초기화합니다.");
+            RefreshAutoRotate(false);
+        }
         Refresh(CubeViewPreset.Reference);
+
+        Button AddAction(string label, Action? action, int row)
+        {
+            var button = new Button
+            {
+                Content = label, FontSize = 13, FontWeight = FontWeight.Bold, Width = 254, Height = 34,
+                HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Center,
+                Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(42, 45, 58)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(105, 110, 126)), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6), Padding = new Thickness(3), IsEnabled = action is not null,
+            };
+            AutomationProperties.SetName(button, label);
+            button.Click += (_, _) => action?.Invoke();
+            Grid.SetColumnSpan(button, 3); Grid.SetRow(button, row);
+            layout.Children.Add(button);
+            return button;
+        }
 
         void Add(string label, CubeViewPreset preset, int column, int row, int span = 1)
         {
@@ -81,6 +109,18 @@ public sealed class ViewPresetPanel : Border
             layout.Children.Add(button);
             _buttons.Add(preset, button);
         }
+    }
+
+    public void RefreshAutoRotate(bool enabled)
+    {
+        if (_autoRotate is null || _shownAutoRotate == enabled) return;
+        _shownAutoRotate = enabled;
+        string label = enabled ? "자동 회전: 켜짐" : "자동 회전: 꺼짐";
+        _autoRotate.Content = label;
+        AutomationProperties.SetName(_autoRotate, label);
+        _autoRotate.Background = new SolidColorBrush(enabled ? Color.FromRgb(55, 115, 190) : Color.FromRgb(42, 45, 58));
+        _autoRotate.BorderBrush = enabled ? Brushes.White : new SolidColorBrush(Color.FromRgb(105, 110, 126));
+        _autoRotate.BorderThickness = new Thickness(enabled ? 2 : 1);
     }
 
     public void Refresh(CubeViewPreset selected)

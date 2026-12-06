@@ -19,7 +19,6 @@ public partial class LayerControlTests
     [Theory]
     [InlineData(CubeViewPreset.Reference)]
     [InlineData(CubeViewPreset.GreenFront)]
-    [InlineData(CubeViewPreset.GreenRed)]
     public Task Actual_window_keeps_view_notation_and_colors_aligned_through_size_changes_reset_and_reload(CubeViewPreset preset)
         => session.Session.Dispatch(() =>
     {

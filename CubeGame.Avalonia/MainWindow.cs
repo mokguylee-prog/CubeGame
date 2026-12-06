@@ -81,6 +81,9 @@ public partial class MainWindow : Window
         }
         catch { /* 아이콘 로드 실패 시 무시 */ }
 
+        _cube = new CubeNxN(CubeSizeStore.Load(_stateDirectory));
+        _solver.SetCubeSize(_cube.Size);
+        Title = $"3D Cube Game Simulator · {_cube.Size}×{_cube.Size}";
         CubeColorScheme.ResetForPlay(_cube);
         CubeStateStore.Load(_cube, _renderer, _stateDirectory, colorInput: _colorInput, notationReference: _notationReference);
 
@@ -89,7 +92,7 @@ public partial class MainWindow : Window
         _colorPicker = new StickerColorPicker(_cubeView.ChooseColor, _cubeView.CloseColorPicker,
             _cubeView.ReleaseColorInput, _cubeView.ClearColorInputs);
         _facePeekPanel = new FacePeekPanel(_cubeView.ToggleFacePeek);
-        _viewPresetPanel = new ViewPresetPanel(ApplyViewPreset, StartViewFlip);
+        _viewPresetPanel = new ViewPresetPanel(ApplyViewPreset, StartViewFlip, ToggleAutoRotate, ResetCube);
         _uiSettings = UiSettingsStore.Load(_stateDirectory);
 
         _solutionBox = new TextBox
@@ -148,12 +151,14 @@ public partial class MainWindow : Window
         _scramblePanel = new ScramblePanel(StartScramble);
         grid.Children.Add(_scramblePanel);
         _sizePanel = new CubeSizePanel(ChangeCubeSize);
+        _sizePanel.Refresh(_cube.Size, false);
         grid.Children.Add(_sizePanel);
         _layerPanel = new LayerControlPanel(move =>
         {
             if (!_solver.IsRunning && !_scrambling && _turn is null)
                 RotateLayer(move.Axis, move.Layer, move.Clockwise);
         });
+        _layerPanel.Refresh(_cube.Size, false);
         grid.Children.Add(_layerPanel);
         SyncNotationReference();
         var help = new Button
@@ -325,21 +330,38 @@ public partial class MainWindow : Window
         SaveCubeState();
     }
 
-    private void ResetCube()
+    private void ToggleAutoRotate()
     {
         _renderer.ClosePeek();
+        _game.ToggleAutoRotate();
+        _viewPresetPanel.RefreshAutoRotate(_game.AutoRotate);
+        _cubeView.Focus();
+    }
+
+    private void ResetCube()
+    {
+        int size = CubeSizeStore.Load(_stateDirectory, _cube.Size);
+        _renderer.ClosePeek();
         _turn = null;
+        _flipRemaining = 0;
         _scrambleQueue = null;
         _scrambling = false;
+        _scrambleStopRequested = false;
         _scrambleTotal = _scrambleCompleted = 0;
-        _solver.Reset();          // AI 풀기 상태 초기화
+        _solver.SetCubeSize(size);
+        if (_cube.Size != size) _cube = new CubeNxN(size);
         _colorInput.Clear();
         CubeColorScheme.ResetForPlay(_cube); // Physical reference: white U, orange F, green R.
         _renderer.ResetView();
         _notationReference.RestoreSelectedView(_cube, _renderer);
         SyncNotationReference();
         if (_game.AutoRotate) _game.ToggleAutoRotate();
+        _viewPresetPanel.RefreshAutoRotate(false);
+        _sizePanel?.Refresh(size, false);
+        _layerPanel?.Refresh(size, false);
+        Title = $"3D Cube Game Simulator · {size}×{size}";
         SaveCubeState();
+        _cubeView.Focus();
     }
 
     // ── 고정 / 범위 내 랜덤 섞기 ─────────────────────────────────────────
@@ -643,7 +665,12 @@ public partial class MainWindow : Window
     private void SaveCubeState()
     {
         UpdateDisplayedState();
-        CubeStateStore.Save(_cube, _renderer, _stateDirectory, colorInput: _colorInput, notationReference: _notationReference);
+        try
+        {
+            CubeStateStore.Save(_cube, _renderer, _stateDirectory, colorInput: _colorInput, notationReference: _notationReference);
+            CubeSizeStore.Save(_cube.Size, _stateDirectory);
+        }
+        catch (Exception error) { _solver.ReportStatus($"저장 실패: {error.Message}"); }
     }
 
     private void SyncNotationReference()
@@ -724,12 +751,6 @@ public partial class MainWindow : Window
             // A right click on the drawn controls must never run their left-click action.
             if (point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
             Focus();
-
-            if (Overlay.HitRotationButton(pt))
-                { _w._renderer.ClosePeek(); _w._game.ToggleAutoRotate(); Consume(e); return; }
-
-            if (Overlay.HitCubeResetButton(pt))
-                { _w.ResetCube(); Consume(e); return; }
 
             if (pt.X < 300 || pt.X >= Bounds.Width - 300) return;
             if (_w._turn is not null || _w._scrambling || _w._solver.IsRunning) return;
@@ -951,6 +972,7 @@ public partial class MainWindow : Window
                 _w._scrambling, _w._scrambleCompleted, _w._scrambleTotal, _w._solver.HistoryCount);
             bool busy = IsColorPickerOpen || _w._scrambling || _w._turn is not null || _w._solver.IsRunning;
             _w._sizePanel?.Refresh(_w._cube.Size, busy);
+            _w._viewPresetPanel.RefreshAutoRotate(_w._game.AutoRotate);
             _w._layerPanel?.Refresh(_w._cube.Size, busy);
             _w._facePeekPanel.Refresh(r.FaceButtonBounds((int)Bounds.Width, (int)Bounds.Height, _w._cube), r.PeekFace, busy,
                 _w._notationReference.ActiveFrame);

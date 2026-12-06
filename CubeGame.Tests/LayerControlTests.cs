@@ -102,7 +102,7 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
             panel.Refresh(); Assert.Equal("F2'", solution.SelectedText);
             Select(CubeViewPreset.Reference);
             Assert.Equal("R2'", solution.SelectedText);
-            Select(CubeViewPreset.GreenRed);
+            Select(CubeViewPreset.GreenFront);
             Assert.Equal("F2'", solution.SelectedText);
             solver.StopSolving();
             // Finish the in-flight turn, then switch notation without losing the prepared sequence.
@@ -115,7 +115,7 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
     }, CancellationToken.None);
 
     [Fact]
-    public Task Three_view_preset_buttons_apply_their_requested_view_without_changing_colors() => session.Session.Dispatch(() =>
+    public Task Two_view_presets_and_the_relocated_flip_apply_without_changing_colors() => session.Session.Dispatch(() =>
     {
         var cube = new CubeNxN(); CubeColorScheme.ResetForPlay(cube);
         var renderer = new CubeRenderer(); renderer.ZoomByWheel(3);
@@ -132,14 +132,15 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             var all = panel.GetVisualDescendants().OfType<Button>().ToArray();
-            Assert.Equal(4, all.Length);
+            Assert.Equal(3, all.Length);
+            Assert.DoesNotContain(all, button => button.Tag is CubeViewPreset.GreenRed);
             var flip = all.Single(b => b.Tag is null);
             var flipPoint = ButtonCenter(flip, window);
             window.MouseDown(flipPoint, MouseButton.Left); window.MouseUp(flipPoint, MouseButton.Left);
             Assert.Equal(1, flips);
             Assert.Empty(chosen); // 180° 반전은 보기 기준(표기)을 바꾸지 않습니다.
             var buttons = all.Where(b => b.Tag is CubeViewPreset).ToArray();
-            Assert.Equal(3, buttons.Length);
+            Assert.Equal(2, buttons.Length);
             foreach (var button in buttons)
             {
                 var point = ButtonCenter(button, window);
@@ -150,7 +151,7 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
                 Assert.Equal(colors, CubeStateCodec.Fingerprint(cube));
                 Assert.Equal(zoom, renderer.Zoom);
             }
-            Assert.Equal(Enum.GetValues<CubeViewPreset>(), chosen);
+            Assert.Equal(new[] { CubeViewPreset.Reference, CubeViewPreset.GreenFront }, chosen);
         }
         finally { window.Close(); }
     }, CancellationToken.None);

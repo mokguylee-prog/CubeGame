@@ -65,7 +65,7 @@ The right panel keeps only **풀기**. Playback controls (**처리 → 순방향
 
 ### 스텝 패널 (재생 제어)
 
-해법이 준비되었거나 계산·재생·섞기 중일 때 큐브 화면 안에 **스텝** 패널이 나타납니다. 기본 위치는 큐브 화면 왼쪽 위이며, 맨 위 **⠿ 스텝 · 끌어서 이동** 손잡이를 끌어 큐브 화면(왼쪽 조작부와 오른쪽 풀이 패널 사이) 안 어디로든 옮길 수 있습니다. 위치는 `ui-settings.json`에 저장되어 다음 실행에도 유지되고, 창 크기가 바뀌면 화면 안으로 다시 맞춥니다.
+해법이 준비되었거나 계산·재생·섞기 중일 때 큐브 화면 안에 **스텝** 패널이 나타납니다. 처음에는 큐브 보드 오른쪽 위에 나타나며, 맨 위 **⠿ 스텝 · 끌어서 이동** 손잡이를 끌어 큐브 화면(왼쪽 조작부와 오른쪽 풀이 패널 사이) 안 어디로든 옮길 수 있습니다. 옮긴 위치는 `ui-settings.json`에 저장되어 프로그램을 다시 실행하면 그 자리에 나타납니다. 창이 작아지면 화면 안으로 맞췄다가, 다시 커지면 저장한 자리로 돌아갑니다.
 
 | 줄 | 버튼 |
 | --- | --- |
@@ -160,7 +160,7 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 
 **큐브 초기화** restores the solved physical arrangement and 100% zoom, stops automatic rotation, and reapplies the selected view preset and notation together. GreenFront keeps green ahead with its slight tilt; GreenRed stays green-left/red-right. The cube model retains its white U/orange F/green R coordinate reference. Older yellow U/red F/green R saves migrate by a whole-cube turn, retaining the arrangement, confirmed inputs and zoom. Hold the real cube according to **기본 방향** at the upper left before following a solution. `U/F/R` use the selected view reference. Free mouse/arrow-key viewing retains that reference. LBL's whole-cube orientation turns are included in its displayed sequence.
 
-좌상단 **기본 방향** 아래에 작은 글씨로 *위치 변경: 마우스(오른쪽 버튼)로 큐브를 잡고 시계 방향 · 반시계 방향으로 마우스를 움직이세요.* 안내를 표시합니다.
+가운데 큐브 보드의 왼쪽 위에 작은 글씨로 *위치 변경: 마우스(오른쪽 버튼)로 큐브를 잡고 시계 · 반시계 방향으로 마우스를 움직이세요.* 안내를 표시합니다.
 
 왼쪽 조작부는 **큐브 크기 선택 → 큐브 섞기 → 보기 변경 → 자동 회전·큐브 초기화 → 층 회전** 순서로 배치됩니다.
 

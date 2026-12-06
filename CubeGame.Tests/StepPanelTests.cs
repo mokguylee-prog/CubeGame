@@ -379,6 +379,55 @@ public partial class LayerControlTests
     }, CancellationToken.None);
 
     [Fact]
+    public Task Step_panel_starts_at_the_board_top_right_and_reopens_where_it_was_saved() => session.Session.Dispatch(() =>
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "cube-step-position-" + Guid.NewGuid());
+        if (Application.Current!.Styles.Count == 0) Application.Current.Styles.Add(new FluentTheme());
+        PlaybackBanner Open(out MainWindow window)
+        {
+            window = new MainWindow(directory);
+            window.Show(); window.UpdateLayout();
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            return window.GetVisualDescendants().OfType<PlaybackBanner>().Single();
+        }
+        try
+        {
+            var first = Open(out var window);
+            double boardRight = window.Bounds.Width - 300;
+            Assert.Equal(boardRight - first.Width - PlaybackBanner.BoardInset, first.Location.X, 1);
+            Assert.Equal(PlaybackBanner.BoardInset, first.Location.Y, 1);
+            window.Close();
+
+            // A drag saves the spot; the next launch shows the panel there again.
+            UiSettingsStore.Save(new UiSettingsStore.UiSettings { StepPanelX = 420, StepPanelY = 180, PlaybackSpeed = 2 }, directory);
+            var reopened = Open(out window);
+            Assert.Equal(new Point(420, 180), reopened.Location);
+            Assert.Equal(2, reopened.Speed);
+            window.Close();
+        }
+        finally { try { Directory.Delete(directory, true); } catch { } }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task Saved_step_panel_position_survives_a_temporarily_smaller_window() => session.Session.Dispatch(() =>
+    {
+        if (Application.Current!.Styles.Count == 0) Application.Current.Styles.Add(new FluentTheme());
+        var banner = new PlaybackBanner(300, () => { }, () => { }, _ => { }, location: new Point(420, 300));
+        var grid = new Grid(); grid.Children.Add(banner);
+        var window = new Window { Width = 1160, Height = 900, Content = grid };
+        window.Show(); window.UpdateLayout();
+        try
+        {
+            Assert.Equal(new Point(420, 300), banner.Location);
+            grid.Width = 1000; grid.Height = 500; window.UpdateLayout();
+            Assert.NotEqual(new Point(420, 300), banner.Location); // clamped while small
+            grid.Width = double.NaN; grid.Height = double.NaN; window.UpdateLayout();
+            Assert.Equal(new Point(420, 300), banner.Location);   // saved spot comes back
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
+    [Fact]
     public Task Step_panel_speed_slider_reports_discrete_speeds_and_stays_inside_the_cube_area() => session.Session.Dispatch(() =>
     {
         double reported = 0;

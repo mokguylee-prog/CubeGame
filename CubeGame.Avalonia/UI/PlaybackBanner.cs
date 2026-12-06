@@ -43,6 +43,10 @@ public sealed class PlaybackBanner : Border
     private Point _dragStart;
     private Thickness _dragOrigin;
     private Control? _host;
+    // 사용자가 놓은(또는 저장된) 위치. null이면 큐브 보드 오른쪽 위에 붙입니다.
+    // 화면에 쓰는 위치는 매번 이 값에서 창 크기에 맞춰 다시 계산하므로, 시작 중 창 크기가 잠시 달라도 저장 위치를 잃지 않습니다.
+    private Point? _desired;
+    public const double BoardInset = 10;
 
     public PlaybackBanner(double rightPanelWidth, Action previous, Action next, Action<int> seek,
         Action<int>? play = null, Action? stop = null, Action<double>? speedChanged = null,
@@ -53,9 +57,9 @@ public sealed class PlaybackBanner : Border
         _moved = moved;
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
-        var start = location ?? new Point(SideMargin + 10, 10);
-        Margin = new Thickness(start.X, start.Y, 0, 0);
-        Width = 380;
+        _desired = location;
+        Margin = location is { } start ? new Thickness(start.X, start.Y, 0, 0) : new Thickness(SideMargin + BoardInset, BoardInset, 0, 0);
+        Width = 360;
         Padding = new Thickness(12, 0, 12, 10);
         CornerRadius = new CornerRadius(10);
         Background = new SolidColorBrush(Color.FromArgb(235, 10, 18, 36));
@@ -63,7 +67,7 @@ public sealed class PlaybackBanner : Border
         BorderThickness = new Thickness(1.5);
         IsVisible = false;
         // 처음 보이거나 크기가 바뀌면(내용 줄 수 변화) 화면 밖으로 나가지 않게 다시 맞춥니다.
-        SizeChanged += (_, _) => MoveTo(Location);
+        SizeChanged += (_, _) => ApplyPlacement();
 
         _handle = new Border
         {
@@ -233,7 +237,7 @@ public sealed class PlaybackBanner : Border
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnHostSizeChanged(object? sender, SizeChangedEventArgs e) => MoveTo(Location);
+    private void OnHostSizeChanged(object? sender, SizeChangedEventArgs e) => ApplyPlacement();
 
     private void OnHandlePressed(object? sender, PointerPressedEventArgs e)
     {
@@ -262,12 +266,25 @@ public sealed class PlaybackBanner : Border
         _moved?.Invoke(Location);
     }
 
-    /// <summary>큐브 화면(왼쪽·오른쪽 조작부 사이) 안으로 제한해 옮깁니다. 공간이 부족하면 창 안으로만 제한합니다.</summary>
+    /// <summary>사용자가 정한 위치로 옮깁니다(드래그·저장 복원). 실제 표시 위치는 큐브 화면 안으로 제한됩니다.</summary>
     public void MoveTo(Point target)
+    {
+        _desired = target;
+        ApplyPlacement();
+    }
+
+    /// <summary>
+    /// 저장 위치(없으면 보드 오른쪽 위)를 큐브 화면(왼쪽·오른쪽 조작부 사이) 안으로 제한해 표시합니다.
+    /// 공간이 부족하면 창 안으로만 제한합니다.
+    /// </summary>
+    private void ApplyPlacement()
     {
         double hostWidth = _host?.Bounds.Width ?? 0, hostHeight = _host?.Bounds.Height ?? 0;
         double width = Bounds.Width > 0 ? Bounds.Width : Width;
         double height = Math.Max(Bounds.Height, MinimumPanelHeight);
+        var target = _desired ?? (hostWidth > 0
+            ? new Point(hostWidth - SideMargin - width - BoardInset, BoardInset)
+            : new Point(Margin.Left, Margin.Top));
         double x = target.X, y = target.Y;
         if (hostWidth > 0)
         {

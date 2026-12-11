@@ -34,6 +34,15 @@ public partial class LayerControlTests
             var views = window.GetVisualDescendants().OfType<ViewPresetPanel>().Single();
             views.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Tag, preset))
                 .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var caption = window.GetVisualDescendants().OfType<FrontReferenceCaption>().Single();
+            var captionPoint = caption.TranslatePoint(default, window)!.Value;
+            Assert.Equal(312, captionPoint.X);
+            Assert.Equal(10, captionPoint.Y);
+            Assert.Equal(preset == CubeViewPreset.GreenFront ? "녹색 정면 기준" : "주황 정면 기준",
+                global::Avalonia.Automation.AutomationProperties.GetName(caption));
+            var layerTitle = window.GetVisualDescendants().OfType<LayerControlPanel>().Single();
+            Assert.DoesNotContain(layerTitle.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text?.Contains("정면 기준") == true);
             foreach (int size in new[] { 3, 4, 5, 3 })
             {
                 window.GetVisualDescendants().OfType<CubeSizePanel>().Single().GetVisualDescendants().OfType<Button>()
@@ -46,8 +55,12 @@ public partial class LayerControlTests
             var layer = window.GetVisualDescendants().OfType<LayerControlPanel>().Single().GetVisualDescendants().OfType<Button>()
                 .Single(b => Equals(b.Content, "R"));
             layer.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            window.MouseDown(new Point(130, 505), MouseButton.Left);
-            window.MouseUp(new Point(130, 505), MouseButton.Left);
+            var reset = window.GetVisualDescendants().OfType<ScramblePanel>().Single().GetVisualDescendants().OfType<Button>()
+                .Single(b => Equals(b.Content, "큐브 초기화"));
+            var resetPoint = ButtonCenter(reset, window);
+            window.MouseDown(resetPoint, MouseButton.Left);
+            window.MouseUp(resetPoint, MouseButton.Left);
+            ConfirmCubeReset(window);
             AssertSavedReference(directory, 3, preset);
             var state = window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Text?.StartsWith("U:") == true).Text!;
             Assert.Contains(preset == CubeViewPreset.Reference ? "F: OOO|OOO|OOO" : "F: GGG|GGG|GGG", state);

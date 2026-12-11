@@ -77,7 +77,7 @@ public partial class CubeRenderer
         return new Rect(left, top, points.Max(p => p.X) - left, points.Max(p => p.Y) - top);
     }
 
-    private Rect InspectionViewport(int w, int h) => new(306, 92, Math.Max(120, w - 612), Math.Max(220, h - 166));
+    private Rect InspectionViewport(int w, int h) => new(306, 92, Math.Max(120, w - 612), Math.Max(220, h - 166 - BottomOverlayHeight));
 
     private FaceDir PeekAdjacentFace(FaceDir face)
     {
@@ -238,8 +238,13 @@ public partial class CubeRenderer
             _closedButtonAnchors.Clear();
             foreach (var (face, rect) in result) _closedButtonAnchors[face] = rect;
         }
-        else if (targets.Where(t => t.Value == PeekFace).Select(t => (PeekSide?)t.Key).FirstOrDefault() is { } peekSide)
-            result[PeekFace.Value] = CloseButtonBounds(PeekFace.Value, peekSide);
+        else if (PeekFace is { } expanded)
+        {
+            // Keep a fold button even after the open face rotates into the visible half of the cube.
+            var side = targets.Where(t => t.Value == expanded).Select(t => (PeekSide?)t.Key).FirstOrDefault()
+                ?? ExpandedSide ?? PeekSide.Below;
+            result[expanded] = CloseButtonBounds(expanded, side);
+        }
         return result;
 
         // 접기 버튼은 펼치기를 누른 자리에 둡니다. 펼친 면·큐브·다른 버튼과 겹칠 때만 같은 열에서
@@ -261,9 +266,17 @@ public partial class CubeRenderer
             }
             // 기준 위치가 없거나 둘 다 막혔으면 예전처럼 펼친 면의 위/아래에 둡니다.
             bool belowFlap = side is PeekSide.Below || side is PeekSide.Left or PeekSide.Right && targets.ContainsKey(PeekSide.Above);
-            return side is PeekSide.Left or PeekSide.Right
+            var fallback = side is PeekSide.Left or PeekSide.Right
                 ? At(flap.Center.X - width / 2, belowFlap ? assembly.Bottom + gap : assembly.Top - height - gap)
                 : At(assembly.Center.X - width / 2, belowFlap ? assembly.Bottom + gap : assembly.Top - height - gap);
+            if (Free(fallback)) return fallback;
+            // Rotation can make the expanded face visible, adding a fourth button. Keep folding accessible.
+            foreach (var corner in new[] {
+                At(viewport.Left, viewport.Top), At(viewport.Right - width, viewport.Top),
+                At(viewport.Left, viewport.Bottom - height), At(viewport.Right - width, viewport.Bottom - height),
+            })
+                if (Free(corner)) return corner;
+            return fallback;
         }
     }
 

@@ -23,11 +23,14 @@ namespace CubeGame.Avalonia;
 
 public partial class MainWindow : Window
 {
+    private Grid? _root;
+    private CubeResetConfirmation? _resetConfirmation;
     private CubeNxN _cube = new(3);
     private readonly CubeRenderer _renderer = new();
     private readonly GameState _game = new();
     private readonly Input _input = new();
     private readonly Overlay _overlay = new();
+    private readonly FrontReferenceCaption _frontReferenceCaption = new();
     private readonly SolveController _solver = new();   // ← AI 풀기 전담
     private readonly CubeColorInput _colorInput = new();
     private readonly CubeNotationReference _notationReference = new();
@@ -51,6 +54,7 @@ public partial class MainWindow : Window
     private ScramblePanel? _scramblePanel;
     private CubeSizePanel? _sizePanel;
     private LayerControlPanel? _layerPanel;
+    private LayerControlDrawer? _layerDrawer;
     private PlaybackBanner? _playbackBanner;
     private SolvingGuideWindow? _guideWindow;
     private LblSolveChoiceWindow? _lblChoiceWindow;
@@ -105,8 +109,8 @@ public partial class MainWindow : Window
         _colorPicker = new StickerColorPicker(_cubeView.ChooseColor, _cubeView.CloseColorPicker,
             _cubeView.ReleaseColorInput, _cubeView.ClearColorInputs);
         _facePeekPanel = new FacePeekPanel(_cubeView.ToggleFacePeek);
-        _viewPresetPanel = new ViewPresetPanel(ApplyViewPreset, StartViewFlip, ToggleAutoRotate, ResetCube);
-        _viewNudgePanel = new ViewNudgePanel(NudgeView);
+        _viewPresetPanel = new ViewPresetPanel(ApplyViewPreset, StartViewFlip, ToggleAutoRotate);
+        _viewNudgePanel = new ViewNudgePanel(NudgeView, largeLayout: true);
 
         _solutionBox = new TextBox
         {
@@ -118,10 +122,9 @@ public partial class MainWindow : Window
             Width                    = SolutionPanelOverlay.TextBoxWidth,
             Height                   = SolutionPanelOverlay.TextBoxHeight,
             HorizontalAlignment      = HorizontalAlignment.Left,
-            VerticalAlignment        = VerticalAlignment.Bottom,
+            VerticalAlignment        = VerticalAlignment.Top,
             Margin                   = new Thickness(
-                                           SolutionPanelOverlay.TextBoxLeft, 0, 0,
-                                           SolutionPanelOverlay.TextBoxMarginBottom),
+                                           SolutionPanelOverlay.TextBoxLeft, SolutionPanelOverlay.TextBoxTop, 0, 0),
             Background               = new SolidColorBrush(Color.FromArgb(160, 8, 14, 28)),
             Foreground               = new SolidColorBrush(Color.FromArgb(255, 170, 225, 255)),
             BorderBrush              = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)),  // 그리기로 대체
@@ -134,12 +137,13 @@ public partial class MainWindow : Window
 
         var grid = new Grid();
         grid.Children.Add(_cubeView);
+        grid.Children.Add(_frontReferenceCaption);
         grid.Children.Add(_solutionBox);
         _zoomLabel = new TextBlock
         {
             Foreground = new SolidColorBrush(Color.FromRgb(185, 205, 225)), FontSize = 12,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(300, 0, 300, 34), IsHitTestVisible = false,
+            Margin = new Thickness(300, 0, 300, 104), IsHitTestVisible = false,
         };
         grid.Children.Add(_zoomLabel);
         grid.Children.Add(CreateSolutionButtons());
@@ -161,7 +165,7 @@ public partial class MainWindow : Window
                 UiSettingsStore.Save(_uiSettings, _stateDirectory);
             });
         grid.Children.Add(_playbackBanner);
-        _scramblePanel = new ScramblePanel(StartScramble);
+        _scramblePanel = new ScramblePanel(StartScramble, RequestCubeReset);
         grid.Children.Add(_scramblePanel);
         _sizePanel = new CubeSizePanel(ChangeCubeSize);
         _sizePanel.Refresh(_cube.Size, false);
@@ -170,16 +174,17 @@ public partial class MainWindow : Window
         {
             if (!_solver.IsRunning && !_scrambling && _turn is null)
                 RotateLayer(move.Axis, move.Layer, move.Clockwise);
-        });
+        }, expandedLayout: true);
         _layerPanel.Refresh(_cube.Size, false);
-        grid.Children.Add(_layerPanel);
+        _layerDrawer = new LayerControlDrawer(_layerPanel);
+        grid.Children.Add(_layerDrawer);
         SyncNotationReference();
         var help = new Button
         {
-            Content = "해법 도움말 (H)", FontSize = 13, Width = 254, Height = 32,
+            Content = "해법 도움말 (H)", FontSize = 13, Width = LeftPanelLayout.Width, Height = LeftPanelLayout.ButtonHeight,
             Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(35, 48, 73)),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(20, 46, 0, 0), Padding = new Thickness(8, 4),
+            Margin = new Thickness(LeftPanelLayout.Left, LeftPanelLayout.HelpTop, 0, 0), Padding = new Thickness(8, 4),
             HorizontalContentAlignment = HorizontalAlignment.Center,
         };
         ToolTip.SetTip(help, "LBL·CFOP·4×4/5×5 축소법 도움말을 엽니다. 단축키: H");
@@ -207,11 +212,12 @@ public partial class MainWindow : Window
                 _cubeView.CloseColorPicker();
         }, RoutingStrategies.Tunnel);
         Content = grid;
+        _root = grid;
 
         KeyDown += OnKeyDown;
         KeyUp   += (_, e) => _input.OnKeyUp(e);
         Deactivated += (_, _) => _input.Reset();
-        Closing += (_, _) => { _lblChoiceWindow?.Close(); _guideWindow?.Close(); _modelSetup.Cancel(); _solver.StopSolving(); SaveCubeState(); SaveWindowPlacement(); };
+        Closing += (_, _) => { _resetConfirmation?.Cancel(); _lblChoiceWindow?.Close(); _guideWindow?.Close(); _modelSetup.Cancel(); _solver.StopSolving(); SaveCubeState(); SaveWindowPlacement(); };
     }
 
     // ── 큐브 위 경고 ───────────────────────────────────────────────────
@@ -310,6 +316,11 @@ public partial class MainWindow : Window
     // ── 키 입력 ─────────────────────────────────────────────────────────
     private void OnKeyDown(object? _, KeyEventArgs e)
     {
+        if (_resetConfirmation is not null)
+        {
+            if (e.Key == Key.Escape) { _resetConfirmation.Cancel(); e.Handled = true; }
+            return;
+        }
         if (_cubeView.IsColorPickerOpen)
         {
             if (e.Key == Key.Escape) { _cubeView.CloseColorPicker(); e.Handled = true; }
@@ -437,7 +448,6 @@ public partial class MainWindow : Window
     private void StartViewFlip()
     {
         _cubeView.CloseColorPicker();
-        _renderer.ClosePeek();
         if (_game.AutoRotate) _game.ToggleAutoRotate();
         // 정면을 향한 큐브 축으로 180° 돌려 윗면과 아랫면(흰색↔노랑)을 바꿉니다. 정면 면과 기울기는 유지합니다.
         if (_flipRemaining <= 0) _flipAxis = _renderer.UpsideDownFlipAxis();
@@ -474,10 +484,24 @@ public partial class MainWindow : Window
 
     private void ToggleAutoRotate()
     {
-        _renderer.ClosePeek();
         _game.ToggleAutoRotate();
         _viewPresetPanel.RefreshAutoRotate(_game.AutoRotate);
         _cubeView.Focus();
+    }
+
+    private void RequestCubeReset()
+    {
+        if (_resetConfirmation is not null) return;
+        _input.Reset();
+        _resetConfirmation = new CubeResetConfirmation(CubeSizeStore.Load(_stateDirectory, _cube.Size), confirmed =>
+        {
+            if (_resetConfirmation is not { } dialog) return;
+            _root!.Children.Remove(dialog);
+            _resetConfirmation = null;
+            if (confirmed) ResetCube();
+            else _cubeView.Focus();
+        });
+        _root!.Children.Add(_resetConfirmation);
     }
 
     private void ResetCube()
@@ -700,6 +724,7 @@ public partial class MainWindow : Window
             return false;
         }
 
+        _resetConfirmation?.Cancel();
         _renderer.ClosePeek();
         _flipRemaining = 0;
         if (cube.Size != _cube.Size)
@@ -773,7 +798,7 @@ public partial class MainWindow : Window
 
     private Control CreateSolutionButtons()
     {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,4,*,4,*") };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
         var paste = SolutionButton("붙여넣기", Color.FromRgb(25, 65, 115));
         var run = SolutionButton("▶ 실행", Color.FromRgb(20, 110, 55));
         var clear = SolutionButton("지우기", Color.FromRgb(65, 35, 35));
@@ -790,8 +815,8 @@ public partial class MainWindow : Window
         {
             RequestedThemeVariant = ThemeVariant.Dark, Child = row,
             Width = SolutionPanelOverlay.TextBoxWidth, Height = 26,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(SolutionPanelOverlay.TextBoxLeft, 0, 0, 60),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(SolutionPanelOverlay.TextBoxLeft, SolutionPanelOverlay.ButtonsTop, 0, 0),
         };
     }
 
@@ -845,7 +870,8 @@ public partial class MainWindow : Window
         _renderer.NotationFrame = frame;
         _viewPresetPanel.Refresh(_notationReference.ViewPreset);
         _solverPanel?.SetNotationReference(frame, _notationReference.Enabled);
-        _layerPanel?.SetNotationReference(frame, _notationReference.Enabled);
+        _layerPanel?.SetNotationReference(frame);
+        _frontReferenceCaption.SetReference(_notationReference.Enabled);
         if (_solutionBox is not null)
             ToolTip.SetTip(_solutionBox, _notationReference.Enabled
                 ? "흰색 위(U) · 녹색 앞(F) · 빨강 오른쪽(R) 기준으로 수순을 입력하세요."
@@ -1038,6 +1064,7 @@ public partial class MainWindow : Window
         private void Tick()
         {
             bool peeking = _w._renderer.PeekFace is not null;
+            if (_w._zoomLabel is not null) _w._zoomLabel.IsVisible = _w._layerDrawer?.IsOpen != true;
             if (_shownZoom != _w._renderer.Zoom || _shownPeek != peeking)
             {
                 _shownZoom = _w._renderer.Zoom;
@@ -1058,6 +1085,7 @@ public partial class MainWindow : Window
             r.AdvanceViewTransition(0.016f);
             // 스텝 패널과 겹치지 않도록 큐브를 남는 공간으로 부드럽게 옮깁니다.
             r.Obstacle = _w._playbackBanner is { IsVisible: true } stepPanel && stepPanel.Bounds.Width > 0 ? stepPanel.Bounds : null;
+            r.BottomOverlayHeight = _w._layerDrawer is { IsOpen: true } drawer ? drawer.Bounds.Height + 18 : 0;
             r.AdvanceLayout(0.016f);
             if (_w._flipRemaining > 0)
             {
@@ -1158,7 +1186,8 @@ public partial class MainWindow : Window
             _w._renderer.Render(dc, (int)w, (int)h, _w._cube, _w._turn, _selectedSticker);
             _w._overlay.Draw(dc, (int)w, (int)h, _w._game,
                 _w._renderer.GetFrontFaceName(),
-                _w._solver, showFrontFace: _w._renderer.PeekFace is null, greenFront: _w._notationReference.Enabled);
+                _w._solver, showFrontFace: _w._renderer.PeekFace is null && _w._layerDrawer?.IsOpen != true,
+                greenFront: _w._notationReference.Enabled, bottomControlsHeight: 70);
         }
 
         // ── 우주 터널 배경 ────────────────────────────────────────────────

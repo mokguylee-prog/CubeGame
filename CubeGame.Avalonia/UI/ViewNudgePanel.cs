@@ -7,51 +7,63 @@ using Avalonia.Media;
 
 namespace CubeGame.Avalonia.UI;
 
-/// <summary>큐브 보드 왼쪽 위의 보기 조절 버튼: 위·아래·좌·우 기울이기와 화면 기준 시계·반시계 회전을 한 번에 일정 각도씩 합니다.</summary>
+/// <summary>왼쪽의 보기 조절 버튼: 위·아래·좌·우 기울이기와 화면 기준 시계·반시계 회전을 한 번에 일정 각도씩 합니다.</summary>
 public sealed class ViewNudgePanel : Border
 {
     public enum Nudge { Up, Down, Left, Right, Clockwise, CounterClockwise }
 
     public const double StepDegrees = 5;
-    public const double PanelLeft = 310, PanelTop = 50;
+    public const double PanelLeft = 310, PanelTop = 70;
     private const double Cell = 34, Gap = 4;
 
-    public ViewNudgePanel(Action<Nudge> nudge)
+    public ViewNudgePanel(Action<Nudge> nudge, bool largeLayout = false)
     {
+        double cell = largeLayout ? 64 : Cell;
+        double gap = largeLayout ? 8 : Gap;
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
-        Margin = new Thickness(PanelLeft, PanelTop, 0, 0);
+        Margin = largeLayout ? new Thickness(LeftPanelLayout.Left, LeftPanelLayout.NudgeTop, 0, 0) : new Thickness(PanelLeft, PanelTop, 0, 0);
+        if (largeLayout)
+        {
+            Width = LeftPanelLayout.Width;
+            Height = LeftPanelLayout.NudgeHeight;
+        }
         Background = new SolidColorBrush(Color.FromArgb(200, 13, 20, 33));
         BorderBrush = new SolidColorBrush(Color.FromRgb(60, 90, 135));
         BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(8);
-        Padding = new Thickness(6, 4, 6, 6);
+        Padding = largeLayout ? new Thickness(LeftPanelLayout.Padding) : new Thickness(6, 4, 6, 6);
         var layout = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions($"{Cell},{Gap},{Cell},{Gap},{Cell}"),
-            RowDefinitions = new RowDefinitions($"18,{Cell},{Gap},{Cell},{Gap},{Cell}"),
+            ColumnDefinitions = new ColumnDefinitions(largeLayout ? "*,8,*,8,*" : $"{cell},{gap},{cell},{gap},{cell}"),
+            RowDefinitions = new RowDefinitions(largeLayout ? $"18,8,{cell},{gap},{cell}" : $"18,{cell},{gap},{cell},{gap},{cell}"),
         };
         Child = layout;
         var title = new TextBlock
         {
-            Text = $"보기 조절 · {StepDegrees:0}°", FontSize = 11, FontWeight = FontWeight.SemiBold,
-            Foreground = new SolidColorBrush(Color.FromRgb(185, 205, 225)), HorizontalAlignment = HorizontalAlignment.Center,
+            Text = $"보기 조절 · {StepDegrees:0}°", FontSize = largeLayout ? 13 : 11, FontWeight = FontWeight.SemiBold,
+            Foreground = largeLayout ? Brushes.White : new SolidColorBrush(Color.FromRgb(185, 205, 225)),
+            HorizontalAlignment = largeLayout ? HorizontalAlignment.Left : HorizontalAlignment.Center,
         };
         Grid.SetColumnSpan(title, 5);
         layout.Children.Add(title);
 
-        Add(RotateIcon(clockwise: false), Nudge.CounterClockwise, 1, 0, "반시계 방향 회전", "큐브를 화면에서 반시계 방향으로 돌립니다.");
-        Add("▲", Nudge.Up, 1, 2, "위로 돌리기", "큐브 앞면을 위로 굴려 아랫면이 더 보이게 합니다(오른쪽 버튼으로 위로 끄는 방향).");
-        Add(RotateIcon(clockwise: true), Nudge.Clockwise, 1, 4, "시계 방향 회전", "큐브를 화면에서 시계 방향으로 돌립니다.");
-        Add("◀", Nudge.Left, 3, 0, "왼쪽으로 돌리기", "큐브 앞면을 세로축 기준으로 왼쪽으로 돌립니다(오른쪽 버튼으로 왼쪽으로 끄는 방향).");
-        Add("▶", Nudge.Right, 3, 4, "오른쪽으로 돌리기", "큐브 앞면을 세로축 기준으로 오른쪽으로 돌립니다(오른쪽 버튼으로 오른쪽으로 끄는 방향).");
-        Add("▼", Nudge.Down, 5, 2, "아래로 돌리기", "큐브 앞면을 아래로 굴려 윗면이 더 보이게 합니다(오른쪽 버튼으로 아래로 끄는 방향).");
+        Add(RotateIcon(clockwise: false), Nudge.CounterClockwise, largeLayout ? 2 : 1, 0, "반시계 방향 회전", "큐브를 화면에서 반시계 방향으로 돌립니다.");
+        Add("▲", Nudge.Up, largeLayout ? 2 : 1, 2, "위로 돌리기", "큐브 앞면을 위로 굴려 아랫면이 더 보이게 합니다(오른쪽 버튼으로 위로 끄는 방향).");
+        Add(RotateIcon(clockwise: true), Nudge.Clockwise, largeLayout ? 2 : 1, 4, "시계 방향 회전", "큐브를 화면에서 시계 방향으로 돌립니다.");
+        Add("◀", Nudge.Left, largeLayout ? 4 : 3, 0, "왼쪽으로 돌리기", "큐브 앞면을 세로축 기준으로 왼쪽으로 돌립니다(오른쪽 버튼으로 왼쪽으로 끄는 방향).");
+        Add("▶", Nudge.Right, largeLayout ? 4 : 3, 4, "오른쪽으로 돌리기", "큐브 앞면을 세로축 기준으로 오른쪽으로 돌립니다(오른쪽 버튼으로 오른쪽으로 끄는 방향).");
+        Add("▼", Nudge.Down, largeLayout ? 4 : 5, 2, "아래로 돌리기", "큐브 앞면을 아래로 굴려 윗면이 더 보이게 합니다(오른쪽 버튼으로 아래로 끄는 방향).");
 
         void Add(object glyph, Nudge kind, int row, int column, string name, string tip)
         {
+            if (largeLayout && glyph is Control icon)
+                glyph = new Viewbox { Child = icon, Width = 26, Height = 26 };
             var button = new Button
             {
-                Content = glyph, Width = Cell, Height = Cell, Padding = new Thickness(0), FontSize = 16,
+                Content = glyph, Width = largeLayout ? double.NaN : cell, Height = cell,
+                Padding = new Thickness(0), FontSize = largeLayout ? 26 : 16,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
                 Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(35, 48, 73)),
                 BorderBrush = new SolidColorBrush(Color.FromRgb(80, 110, 160)), BorderThickness = new Thickness(1),

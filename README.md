@@ -134,7 +134,7 @@ This path is entirely C#, including 4×4/5×5 reduction, and needs neither `.ai-
 
 ## Scrambling
 
-- **고정 회전:** repeat the configured count (default 20).
+- **고정 회전:** repeat the configured count (default 25).
 - **랜덤 회전:** choose a count within the editable inclusive range (default 10–100) on each click. When the range has at least two values, the next random count differs from the previous random count.
 - **회전으로 섞기:** animates each turn. **■ 중지** in the 스텝 panel can stop a long scramble after the in-flight turn completes.
 - **Quick 섞기:** generates the same kind of random sequence and applies it instantly, without animation. Every turn is still recorded, so **기록 역순으로 풀기** can restore it, and the state code and saved state update as usual.
@@ -171,29 +171,29 @@ After `setup-local-ai.sh`, run `dotnet test CubeGame.sln`. Tests cover every out
 | `H`           | Open LBL / CFOP / reduction help |
 | `Escape`      | Exit                       |
 
-**큐브 초기화** restores the solved physical arrangement while keeping the current zoom, stops automatic rotation, and reapplies the selected view preset and notation together. It uses the last selected cube size; GreenFront keeps green ahead with its slight tilt. The cube model retains its white U/orange F/green R coordinate reference. Older yellow U/red F/green R saves migrate by a whole-cube turn, retaining the arrangement, confirmed inputs and zoom. Hold the real cube according to **기본 방향** at the upper left before following a solution. `U/F/R` use the selected view reference. Free mouse/arrow-key viewing retains that reference. LBL's whole-cube orientation turns are included in its displayed sequence.
+**큐브 초기화** first asks **예 / 아니오**. Only **예** resets the cube; **아니오** or Esc keeps the current state. It restores the solved physical arrangement while keeping the current zoom, stops automatic rotation, and reapplies the selected view preset and notation together. It uses the last selected cube size; GreenFront keeps green ahead with its slight tilt. The cube model retains its white U/orange F/green R coordinate reference. Older yellow U/red F/green R saves migrate by a whole-cube turn, retaining the arrangement, confirmed inputs and zoom. Hold the real cube according to **기본 방향** at the upper left before following a solution. `U/F/R` use the selected view reference. Free mouse/arrow-key viewing retains that reference. LBL's whole-cube orientation turns are included in its displayed sequence.
 
-가운데 큐브 보드의 왼쪽 위에 작은 글씨로 *위치 변경: 마우스 오른쪽 버튼으로 끌거나 아래 버튼을 눌러 5°씩 조절하세요.* 안내를 표시하고, 그 아래 **보기 조절 · 5°** 버튼을 둡니다. ▲▼◀▶는 큐브 앞면을 화살표 방향으로(오른쪽 버튼 드래그와 같은 방향), ↻·↺는 화면 기준 시계·반시계 방향으로 누를 때마다 5°씩 부드럽게 돌립니다. 각도는 저장되며 배율·선택한 보기·회전 표기·색상·해법은 바뀌지 않습니다.
+가운데 큐브 보드의 왼쪽 위에 작은 글씨로 *위치 변경: 마우스 오른쪽 버튼으로 끌거나 왼쪽 보기 버튼으로 5°씩 조절하세요.* 안내를 표시합니다. **보기 조절 · 5°**는 왼쪽 보기 변경 그룹 아래의 큰 2줄 버튼입니다. ▲▼◀▶는 큐브 앞면을 화살표 방향으로(오른쪽 버튼 드래그와 같은 방향), ↻·↺는 화면 기준 시계·반시계 방향으로 누를 때마다 5°씩 부드럽게 돌립니다. 각도는 저장되며 배율·선택한 보기·회전 표기·색상·해법은 바뀌지 않습니다.
 
-왼쪽 조작부는 **큐브 크기 선택 → 큐브 섞기 → 보기 변경(자동 회전·큐브 초기화 포함) → 층 회전** 순서로 배치됩니다.
+왼쪽 조작부는 **도움말 → 큐브 크기 선택 → 큐브 섞기(큐브 초기화 포함) → 보기 변경(자동 회전 포함) → 큰 보기 조절 → 솔루션 직접 입력** 순서로 배치됩니다. 각 그룹의 폭은 278px, 그룹 사이는 10px, 내부 행 사이는 8px로 맞추고 제목과 버튼 끝선을 정렬했습니다. 직접 입력도 보기 조절 바로 아래에 이어집니다.
 
 보기 버튼을 누르면 색이 바로 바뀌는 대신 큐브가 이전 각도에서 새 각도까지 약 0.45초 동안 가장 짧은 회전으로 돌아갑니다. 저장·표기·해법은 누르는 즉시 새 보기 기준이며, 애니메이션 중 드래그·반전·다른 보기 선택은 남은 회전을 끝내고 이어서 처리합니다.
 
 현재 선택한 보기 버튼은 파란색으로 표시합니다. 선택한 보기는 크기별 큐브 상태와 함께 저장되고, 큐브 초기화·크기 전환 후에도 보기와 회전 기준을 함께 맞춥니다. 시작할 때 자동 회전은 꺼져 있어 저장된 각도가 유지됩니다. **현재 정면: F/R/U…** 안내는 큐브와 겹치지 않는 하단에 표시합니다.
 
-**보기 변경**의 첫 줄에는 **시점 초기화 / 녹색 정면**, 다음 넓은 줄에는 **위아래 바꿈**이 있습니다. 자동 회전·큐브 초기화도 같은 테두리 안에 있습니다. 녹색 왼쪽·빨강 오른쪽 버튼은 제거했습니다. 녹색 정면은 녹색 면을 정면에 두고 흰색이 위를 향하며, 화면에서 약 15° 기울어 보이도록 윗면과 오른쪽 면이 살짝 보입니다. 원근 투영이 큐브 가장자리를 약 18° 가리므로 실제 회전은 아래로 25°, 옆으로 20°입니다(`CubeRenderer.GreenFrontPitchDegrees / GreenFrontYawDegrees`). **위아래 바꿈**은 큐브를 위아래로 180° 뒤집어 보여 주는 카메라 동작입니다. 정면 면과 기울기는 그대로 두고 흰색과 노랑의 위·아래 위치를 바꾸며(좌우 면도 바뀜), 다시 누르면 원래 보기로 돌아옵니다. 예: 녹색 정면에서 누르면 녹색 정면·노랑 위·주황 오른쪽으로 보입니다. 선택된 보기·회전 표기 기준·색상·해법은 바뀌지 않고, 회전이 끝나면 카메라 각도를 저장합니다. 현재 센터색을 기준으로 방향을 계산하므로 큐브 전체 방향이 바뀐 뒤에도 해당 색을 찾아 보여 줍니다. 시점·반전 버튼은 색상·직접 지정 조건·배율·해법·회전 기록을 유지하고 자동 보기 회전을 멈춥니다. 기존 dummy 자리는 이 시점 기능으로 교체했습니다. 옛 Standard/Current 전환과 Select 점수 기능, 전역 Space/R/1/2 단축키는 제거된 상태입니다.
+**보기 변경**의 첫 줄에는 **시점 초기화 / 녹색 정면**, 다음 넓은 줄에는 **위아래 바꿈**이 있습니다. 자동 회전도 같은 테두리 안에 있습니다. **큐브 초기화**는 **큐브 섞기** 그룹 하단에 있습니다. 녹색 왼쪽·빨강 오른쪽 버튼은 제거했습니다. 녹색 정면은 녹색 면을 정면에 두고 흰색이 위를 향하며, 화면에서 약 15° 기울어 보이도록 윗면과 오른쪽 면이 살짝 보입니다. 원근 투영이 큐브 가장자리를 약 18° 가리므로 실제 회전은 아래로 25°, 옆으로 20°입니다(`CubeRenderer.GreenFrontPitchDegrees / GreenFrontYawDegrees`). **위아래 바꿈**은 큐브를 위아래로 180° 뒤집어 보여 주는 카메라 동작입니다. 정면 면과 기울기는 그대로 두고 흰색과 노랑의 위·아래 위치를 바꾸며(좌우 면도 바뀜), 다시 누르면 원래 보기로 돌아옵니다. 예: 녹색 정면에서 누르면 녹색 정면·노랑 위·주황 오른쪽으로 보입니다. 선택된 보기·회전 표기 기준·색상·해법은 바뀌지 않고, 회전이 끝나면 카메라 각도를 저장합니다. 현재 센터색을 기준으로 방향을 계산하므로 큐브 전체 방향이 바뀐 뒤에도 해당 색을 찾아 보여 줍니다. 시점·반전 버튼은 색상·직접 지정 조건·배율·해법·회전 기록을 유지하고 자동 보기 회전을 멈춥니다. 기존 dummy 자리는 이 시점 기능으로 교체했습니다. 옛 Standard/Current 전환과 Select 점수 기능, 전역 Space/R/1/2 단축키는 제거된 상태입니다.
 
-큐브 위의 U·L·F 시계방향 안내 레이블은 제거했습니다. 층 회전은 왼쪽의 버튼으로 조작합니다.
+큐브 위의 U·L·F 시계방향 안내 레이블은 제거했습니다. 층 회전은 하단의 납작한 캡슐형 **☰** 버튼으로 패널을 열어 조작합니다. 버튼은 층마다 하나이며 **좌클릭은 정방향, 우클릭 또는 Shift+좌클릭은 역방향**입니다. 패널을 열면 큐브와 펼친 면은 그 위쪽에 맞춰 표시됩니다.
 
-층 회전 제목의 **녹색 / 주황**은 해당 큐브 색상의 굵은 글씨로 강조합니다.
+큐브 보드 좌상단에 **녹색 / 주황 정면 기준**을 표시하며, 색상 이름은 해당 큐브 색상의 굵은 글씨로 강조합니다. 층 회전 패널을 닫아도 표시됩니다.
 
-보기 버튼이 회전 기준도 자동으로 선택합니다. **시점 초기화**는 현재 센터색을 찾아 **흰색 U(위) · 주황 F · 녹색 R**, **녹색 정면**은 **흰색 U · 녹색 F · 빨강 R**을 적용합니다. 별도 체크박스는 없습니다. 좌상단 **기본 방향**, 층 회전 제목과 동작, 현재 상태 코드, 해법 표시·복사, 직접 입력, 숨은 면 레이블이 모두 선택한 기준을 따릅니다. 예를 들어 주황 정면 기준의 `R U R'`은 녹색 기준에서 `F U F'`로 표시됩니다. 안쪽 층, 역회전, 180도 회전도 변환합니다. 준비된 수순·진행 위치·큐브 색상을 유지하고, 입력창의 유효한 수순도 같은 회전을 뜻하도록 변환합니다. 재생 중에도 보기 버튼으로 기준을 바꿀 수 있으며, 기준은 다음 보기 선택까지 유지됩니다. 선택한 기준은 큐브 상태와 함께 저장됩니다. 센터색이 섞여 녹색 기준을 판별할 수 없으면 기존 보기·기준을 유지합니다.
+보기 버튼이 회전 기준도 자동으로 선택합니다. **시점 초기화**는 현재 센터색을 찾아 **흰색 U(위) · 주황 F · 녹색 R**, **녹색 정면**은 **흰색 U · 녹색 F · 빨강 R**을 적용합니다. 별도 체크박스는 없습니다. 좌상단 **기본 방향**, 보드의 정면 기준 표시와 층 회전 동작, 현재 상태 코드, 해법 표시·복사, 직접 입력, 숨은 면 레이블이 모두 선택한 기준을 따릅니다. 예를 들어 주황 정면 기준의 `R U R'`은 녹색 기준에서 `F U F'`로 표시됩니다. 안쪽 층, 역회전, 180도 회전도 변환합니다. 준비된 수순·진행 위치·큐브 색상을 유지하고, 입력창의 유효한 수순도 같은 회전을 뜻하도록 변환합니다. 재생 중에도 보기 버튼으로 기준을 바꿀 수 있으며, 기준은 다음 보기 선택까지 유지됩니다. 선택한 기준은 큐브 상태와 함께 저장됩니다. 센터색이 섞여 녹색 기준을 판별할 수 없으면 기존 보기·기준을 유지합니다.
 
 **안 보이는 면 펼쳐 보기:** 좌우 버튼은 큐브 높이의 아래쪽(약 72%)에 있고, 펼친 뒤 **접기** 버튼은 펼치기를 누른 자리에 그대로 남습니다. 펼친 면에 가려질 때만 같은 열에서 펼친 면 바로 아래(또는 위)로 조금 옮깁니다. 현재 시점에서 숨은 세 면에 맞춰 버튼 이름과 대상이 바뀝니다. 주황 정면 기준에서는 오른쪽 면이 보이면 **왼쪽 버튼은 왼쪽 면 L, 오른쪽 버튼은 뒷면 B**를 엽니다. 왼쪽 면이 보이면 **왼쪽 버튼은 뒷면 B, 오른쪽 버튼은 오른쪽 면 R**을 엽니다. 위·아래 버튼도 안 보이는 반대쪽 면만 표시합니다. 녹색 보기 버튼을 누르면 면 버튼·펼친 면 제목·현재 정면 표시도 해법과 같은 녹색 정면 기준으로 바뀝니다. 예를 들어 기본 배치의 뒷면 B는 녹색 기준에서 오른쪽 R로 표시됩니다. 표시 이름이 바뀌어도 같은 실제 면을 엽니다.
 
 면은 큐브의 공유 모서리에 붙어서 문처럼 바깥으로 열리며, 인접한 면에서 약 45도 꺾여 보입니다. **시점 초기화**에서 뒷면 B를 열면 큐브의 오른쪽 뒤 모서리가 경첩이 됩니다. 좌우·위아래의 다른 숨은 면도 해당 모서리에 연결되어 열립니다. 본체와 펼친 면을 함께 배치하므로 확대·축소 중에도 연결이 유지됩니다. 펼친 칸을 클릭하면 본체와 같은 색상 선택창이 열리고 같은 실제 조각을 수정합니다. 칸의 방향도 실제 면이 모서리를 중심으로 회전한 방향을 따르며, 가운데 칸은 고정됩니다.
 
-같은 면 버튼을 다시 누르거나 **Esc**로 접습니다. 시점을 회전하면 열린 면이 접히고 버튼 대상을 새 시점에 맞춥니다. 열린 면과 버튼이 겹치지 않도록 본체와 펼친 면을 해당 방향의 공간에 맞춰 표시합니다. 정면만 보이는 시점에서 반대 면을 열 때는 뒤쪽 경첩과 모든 칸이 보이도록 편집 중에만 시점을 조금 기울이며, 접으면 원래 시점으로 돌아갑니다. 펼치기는 큐브 상태·입력 조건·해법·회전 기록을 바꾸지 않습니다. 층 회전·섞기·풀이·초기화를 시작하면 펼친 면은 닫힙니다.
+같은 면 버튼을 다시 누르거나 **Esc**로 접습니다. 시점을 회전해도 열린 면을 유지하고, 접기 버튼도 계속 표시합니다. 보기 조절·시점 전환·위아래 바꿈·자동 보기 회전에도 유지됩니다. 열린 면과 버튼이 겹치지 않도록 본체와 펼친 면을 해당 방향의 공간에 맞춰 표시합니다. 정면만 보이는 시점에서 반대 면을 열 때는 뒤쪽 경첩과 모든 칸이 보이도록 편집 중에만 시점을 조금 기울이며, 접으면 원래 시점으로 돌아갑니다. 펼치기는 큐브 상태·입력 조건·해법·회전 기록을 바꾸지 않습니다. 층 회전·섞기·풀이·초기화를 시작하면 펼친 면은 닫힙니다.
 
 **4×4·5×5 초기 보기:** 크기를 선택할 때 저장된 균일한 센터를 큐브 전체 회전으로 흰색 위·주황색 앞·녹색 오른쪽에 맞추고 기본 보는 각도를 적용합니다. 조각 배치는 유지하며, 섞인 센터는 색을 강제로 바꾸지 않습니다.
 
@@ -249,7 +249,7 @@ AlphaCube 자체는 입력 324개(54개 스티커 × 6색), 출력 18개인 3×3
 
 `ai/reduction.py`는 순수 3순환 교환자를 이용하는 절차식 구현입니다. 회전 기록이나 대용량 외부 조회표는 사용하지 않습니다. **풀기**는 계산과 검증만 하며, **순방향** 재생에서 센터·모서리·패리티·AlphaCube 마무리 단계가 표시됩니다. **중지** 후 남은 수순을 이어서 실행할 수 있습니다. 최단 해법은 보장하지 않으며, 테스트한 무작위 상태에서는 약 300~550회의 90도 회전이 필요했습니다.
 
-왼쪽 층 회전 버튼은 시점과 무관하게 고정된 면을 기준으로 합니다. `2R`은 오른쪽에서 두 번째 층 **하나만** 90도 돌리는 표기이고, `R2`는 바깥 오른쪽 층을 180도, `2R2`는 두 번째 층을 180도 돌립니다. `M/E/S`는 홀수 크기의 한가운데 층입니다. `Rw` 같은 wide 표기는 직접 입력에서 지원하지 않습니다.
+하단 층 회전 패널의 버튼은 선택한 보기의 정면 기준을 따릅니다. `2R`은 오른쪽에서 두 번째 층 **하나만** 90도 돌리는 표기이고, `R2`는 바깥 오른쪽 층을 180도, `2R2`는 두 번째 층을 180도 돌립니다. `M/E/S`는 홀수 크기의 한가운데 층입니다. `Rw` 같은 wide 표기는 직접 입력에서 지원하지 않습니다.
 
 ## Project Structure
 

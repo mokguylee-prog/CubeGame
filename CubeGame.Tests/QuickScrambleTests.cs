@@ -46,9 +46,11 @@ public class QuickScrambleTests
     }
 
     [Fact]
-    public void Quick_flag_defaults_to_turn_by_turn_scrambling()
+    public void Default_scramble_uses_25_animated_turns()
     {
-        Assert.False(new ScrambleSettings(ScrambleCountMode.Fixed).Quick);
+        var settings = new ScrambleSettings(ScrambleCountMode.Fixed);
+        Assert.Equal(25, settings.ChooseCount(new Random(1)));
+        Assert.False(settings.Quick);
         Assert.True(new ScrambleSettings(ScrambleCountMode.Fixed, Quick: true).Quick);
     }
 

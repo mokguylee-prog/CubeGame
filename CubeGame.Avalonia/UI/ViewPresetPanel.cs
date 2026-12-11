@@ -9,7 +9,7 @@ using CubeGame.Avalonia.Render;
 
 namespace CubeGame.Avalonia.UI;
 
-/// <summary>View presets, auto rotation and cube reset share the 보기 변경 group.</summary>
+/// <summary>View presets and auto rotation share the 보기 변경 group.</summary>
 public sealed class ViewPresetPanel : Border
 {
     private readonly Dictionary<CubeViewPreset, Button> _buttons = new();
@@ -19,22 +19,22 @@ public sealed class ViewPresetPanel : Border
     private bool? _shownAutoRotate;
 
     public ViewPresetPanel(Action<CubeViewPreset> choose, Action? flip = null,
-        Action? toggleAutoRotate = null, Action? resetCube = null)
+        Action? toggleAutoRotate = null)
     {
-        bool hasActions = toggleAutoRotate is not null || resetCube is not null;
-        Width = 278; Height = hasActions ? 188 : 98;
-        Margin = new Thickness(10, 340, 0, 0);
+        bool hasActions = toggleAutoRotate is not null;
+        Width = LeftPanelLayout.Width; Height = hasActions ? LeftPanelLayout.ViewHeight : 116;
+        Margin = new Thickness(LeftPanelLayout.Left, LeftPanelLayout.ViewTop, 0, 0);
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
         Background = new SolidColorBrush(Color.FromArgb(235, 13, 20, 33));
         BorderBrush = new SolidColorBrush(Color.FromRgb(60, 90, 135));
         BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(8);
-        Padding = hasActions ? new Thickness(9, 6, 9, 5) : new Thickness(9, 6);
+        Padding = new Thickness(LeftPanelLayout.Padding);
         var layout = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,6,*"),
-            RowDefinitions = new RowDefinitions(hasActions ? "18,4,28,4,28,17,34,8,34" : "18,4,28,4,28"),
+            ColumnDefinitions = new ColumnDefinitions("*,8,*"),
+            RowDefinitions = new RowDefinitions(hasActions ? "18,8,32,8,32,8,32" : "18,8,32,8,32"),
         };
         Child = layout;
         var title = new TextBlock
@@ -65,8 +65,6 @@ public sealed class ViewPresetPanel : Border
         {
             _autoRotate = AddAction("자동 회전: 꺼짐", toggleAutoRotate, 6);
             ToolTip.SetTip(_autoRotate, "큐브 시점의 자동 회전을 켜거나 끕니다.");
-            var reset = AddAction("큐브 초기화", resetCube, 8);
-            ToolTip.SetTip(reset, "마지막으로 선택한 크기의 큐브를 완성 상태로 초기화합니다.");
             RefreshAutoRotate(false);
         }
         Refresh(CubeViewPreset.Reference);
@@ -75,8 +73,8 @@ public sealed class ViewPresetPanel : Border
         {
             var button = new Button
             {
-                Content = label, FontSize = 13, FontWeight = FontWeight.Bold, Width = 254, Height = 34,
-                HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Center,
+                Content = label, FontSize = 13, FontWeight = FontWeight.Bold, Height = LeftPanelLayout.ButtonHeight,
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
                 Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(42, 45, 58)),
                 BorderBrush = new SolidColorBrush(Color.FromRgb(105, 110, 126)), BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6), Padding = new Thickness(3), IsEnabled = action is not null,

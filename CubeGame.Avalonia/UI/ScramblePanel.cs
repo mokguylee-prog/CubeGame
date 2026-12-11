@@ -21,21 +21,25 @@ public sealed class ScramblePanel : ThemeVariantScope
     private readonly TextBlock _status;
     private string _error = "";
 
-    public ScramblePanel(Action<ScrambleSettings> start)
+    public ScramblePanel(Action<ScrambleSettings> start, Action? resetCube = null)
     {
-        Width = 278;
-        Height = 198;
-        Margin = new Thickness(10, 134, 0, 0);
+        Width = LeftPanelLayout.Width;
+        Height = resetCube is null ? LeftPanelLayout.ScrambleHeight - 40 : LeftPanelLayout.ScrambleHeight;
+        Margin = new Thickness(LeftPanelLayout.Left, LeftPanelLayout.ScrambleTop, 0, 0);
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
         RequestedThemeVariant = ThemeVariant.Dark;
-        var content = new StackPanel { Spacing = 5 };
+        var content = new Grid
+        {
+            RowDefinitions = new RowDefinitions(resetCube is null
+                ? "18,8,32,8,32,8,32,8,16" : "18,8,32,8,32,8,32,8,16,8,32"),
+        };
         Child = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(240, 14, 18, 29)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(180, 135, 45)),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(9), Child = content,
+            Padding = new Thickness(LeftPanelLayout.Padding), Child = content,
         };
         content.Children.Add(new TextBlock
         {
@@ -43,18 +47,19 @@ public sealed class ScramblePanel : ThemeVariantScope
         });
         _fixedMode = Mode("고정 회전", true);
         _randomMode = Mode("랜덤 회전", false);
-        _fixedCount = Number(20, "고정 회전 수");
+        _fixedCount = Number(25, "고정 회전 수");
         _minimum = Number(10, "최소 회전 수");
         _maximum = Number(100, "최대 회전 수");
-        var fixedRow = new Grid { ColumnDefinitions = new ColumnDefinitions("106,70,*") };
+        var fixedRow = new Grid { ColumnDefinitions = new ColumnDefinitions("104,70,*") };
         fixedRow.Children.Add(_fixedMode);
         Grid.SetColumn(_fixedCount, 1);
         fixedRow.Children.Add(_fixedCount);
-        var unit = new TextBlock { Text = "회", Foreground = Brushes.White, Margin = new Thickness(6, 6, 0, 0) };
+        var unit = new TextBlock { Text = "회", Foreground = Brushes.White, Margin = new Thickness(8, 6, 0, 0) };
         Grid.SetColumn(unit, 2);
         fixedRow.Children.Add(unit);
+        Grid.SetRow(fixedRow, 2);
         content.Children.Add(fixedRow);
-        var randomRow = new Grid { ColumnDefinitions = new ColumnDefinitions("106,64,18,64") };
+        var randomRow = new Grid { ColumnDefinitions = new ColumnDefinitions("104,*,16,*") };
         randomRow.Children.Add(_randomMode);
         Grid.SetColumn(_minimum, 1);
         randomRow.Children.Add(_minimum);
@@ -67,17 +72,18 @@ public sealed class ScramblePanel : ThemeVariantScope
         randomRow.Children.Add(range);
         Grid.SetColumn(_maximum, 3);
         randomRow.Children.Add(_maximum);
+        Grid.SetRow(randomRow, 4);
         content.Children.Add(randomRow);
         _start = new Button
         {
-            Content = "회전으로 섞기", Height = 30, FontSize = 13,
+            Content = "회전으로 섞기", Height = LeftPanelLayout.ButtonHeight, FontSize = 13,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
             Background = new SolidColorBrush(Color.FromRgb(155, 100, 0)), Foreground = Brushes.White,
             Padding = new Thickness(4, 2),
         };
         _quick = new Button
         {
-            Content = "Quick 섞기", Height = 30, FontSize = 13,
+            Content = "Quick 섞기", Height = LeftPanelLayout.ButtonHeight, FontSize = 13,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
             Background = new SolidColorBrush(Color.FromRgb(120, 60, 150)), Foreground = Brushes.White,
             Padding = new Thickness(4, 2),
@@ -101,15 +107,33 @@ public sealed class ScramblePanel : ThemeVariantScope
             }
             _error = "";
             start(new ScrambleSettings(_randomMode.IsChecked == true ? ScrambleCountMode.Random : ScrambleCountMode.Fixed,
-                (int)(_fixedCount.Value ?? 20), (int)(_minimum.Value ?? 10), (int)(_maximum.Value ?? 100), quick));
+                (int)(_fixedCount.Value ?? 25), (int)(_minimum.Value ?? 10), (int)(_maximum.Value ?? 100), quick));
         }
-        var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*") };
+        var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*") };
         buttons.Children.Add(_start);
         Grid.SetColumn(_quick, 2);
         buttons.Children.Add(_quick);
+        Grid.SetRow(buttons, 6);
         content.Children.Add(buttons);
-        _status = new TextBlock { FontSize = 11, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, LineHeight = 15 };
+        _status = new TextBlock { FontSize = 11, Foreground = Brushes.White, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, LineHeight = 16 };
+        Grid.SetRow(_status, 8);
         content.Children.Add(_status);
+        if (resetCube is not null)
+        {
+            var reset = new Button
+            {
+                Content = "큐브 초기화", FontSize = 13, FontWeight = FontWeight.Bold, Height = LeftPanelLayout.ButtonHeight,
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+                Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(42, 45, 58)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(105, 110, 126)), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6), Padding = new Thickness(3),
+            };
+            AutomationProperties.SetName(reset, "큐브 초기화");
+            ToolTip.SetTip(reset, "확인창에서 예를 선택하면 마지막으로 선택한 크기의 큐브를 완성 상태로 초기화합니다.");
+            reset.Click += (_, _) => resetCube();
+            Grid.SetRow(reset, 10);
+            content.Children.Add(reset);
+        }
         _fixedMode.IsCheckedChanged += (_, _) => _error = "";
         _randomMode.IsCheckedChanged += (_, _) => _error = "";
         Refresh(false, false, 0, 0, 0);
@@ -124,14 +148,18 @@ public sealed class ScramblePanel : ThemeVariantScope
             : scrambling ? $"섞는 중 {completed}/{total}회 · 누적 {historyCount}회"
             : total > 0 ? $"이번 {completed}/{total}회 · 누적 회전 기록 {historyCount}회"
             : $"범위는 양 끝 포함 · 누적 회전 기록 {historyCount}회";
-        if (_status.Text != status) _status.Text = status;
+        if (_status.Text != status)
+        {
+            _status.Text = status;
+            ToolTip.SetTip(_status, status);
+        }
         _status.Foreground = string.IsNullOrEmpty(_error) ? Brushes.White : Brushes.OrangeRed;
     }
 
     private static RadioButton Mode(string text, bool selected) => new()
     {
         Content = text, GroupName = "CubeScrambleCountMode", IsChecked = selected,
-        Foreground = Brushes.White, FontSize = 12, MinHeight = 30,
+        Foreground = Brushes.White, FontSize = 12, MinHeight = LeftPanelLayout.ButtonHeight,
     };
 
     private static NumericUpDown Number(decimal value, string name)
@@ -140,7 +168,7 @@ public sealed class ScramblePanel : ThemeVariantScope
         {
             Value = value, Minimum = 1, Maximum = ScrambleSettings.CountLimit, Increment = 1,
             FormatString = "0", ShowButtonSpinner = false, FontSize = 13,
-            Height = 30, Padding = new Thickness(5, 2), Foreground = Brushes.White,
+            Height = LeftPanelLayout.ButtonHeight, Padding = new Thickness(5, 2), Foreground = Brushes.White,
             Background = new SolidColorBrush(Color.FromRgb(6, 11, 21)),
         };
         AutomationProperties.SetName(control, name);

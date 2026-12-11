@@ -15,6 +15,8 @@ public partial class CubeRenderer
 
     /// <summary>큐브가 피해야 할 화면 영역(CubeView 좌표). null이면 피하지 않습니다.</summary>
     public Rect? Obstacle { get; set; }
+    /// <summary>하단 층 회전 패널이 열렸을 때 큐브와 숨은 면 버튼을 그 위에 배치합니다.</summary>
+    public double BottomOverlayHeight { get; set; }
 
     private Vector _layoutShift, _layoutTargetShift;
     private double _layoutScale = 1, _layoutTargetScale = 1;
@@ -76,7 +78,9 @@ public partial class CubeRenderer
     private void ApplyObstacleLayout(InspectionScene scene, int w, int h)
     {
         var bounds = scene.LayoutBounds;
-        (_layoutTargetShift, _layoutTargetScale) = AvoidObstacle(bounds, LayoutArea(w, h), Obstacle);
+        var area = LayoutArea(w, h);
+        area = new Rect(area.X, area.Y, area.Width, Math.Max(220, area.Height - BottomOverlayHeight));
+        (_layoutTargetShift, _layoutTargetScale) = AvoidObstacle(bounds, area, Obstacle);
         if (_layoutShift == default && _layoutScale == 1) return;
         var center = bounds.Center;
         Point Move(Point p) => center + _layoutShift + (p - center) * _layoutScale;

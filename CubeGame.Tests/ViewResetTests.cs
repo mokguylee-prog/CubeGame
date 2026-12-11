@@ -23,9 +23,10 @@ public class ViewResetTests
             string before = CubeStateCodec.Fingerprint(cube);
             var renderer = new CubeRenderer(); renderer.ZoomByWheel(4);
             float zoom = renderer.Zoom;
-            renderer.TogglePeek(renderer.HiddenFaceTargets().First().Value);
+            var expanded = renderer.HiddenFaceTargets().First().Value;
+            renderer.TogglePeek(expanded);
             Assert.True(renderer.TrySetViewPreset(CubeViewPreset.GreenFront, cube));
-            Assert.Null(renderer.PeekFace);
+            Assert.Equal(expanded, renderer.PeekFace);
             // Green stays directly ahead, tilted about 15° so the top (white) and right (red) faces show slightly.
             var direct = renderer.MainStickerCenters(1600, 1100, cube);
             var frontStickers = direct.Where(p => p.Hit.Face == ColorFace(green)).ToArray();

@@ -14,18 +14,19 @@ public sealed class CubeSizePanel : ThemeVariantScope
 
     public CubeSizePanel(Action<int> select)
     {
-        Width = 254;
-        Height = 30;
-        Margin = new Thickness(20, 96, 0, 0);
+        Width = LeftPanelLayout.Width;
+        Height = LeftPanelLayout.ButtonHeight;
+        Margin = new Thickness(LeftPanelLayout.Left, LeftPanelLayout.SizeTop, 0, 0);
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
         RequestedThemeVariant = ThemeVariant.Dark;
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*") };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*") };
         foreach (int size in new[] { 3, 4, 5 })
         {
             var button = new Button
             {
-                Content = $"{size}×{size}", FontSize = 13, FontWeight = FontWeight.SemiBold,
+                Content = $"{size}×{size}", FontSize = 13, FontWeight = FontWeight.SemiBold, Height = LeftPanelLayout.ButtonHeight,
+                VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center,
                 Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(4, 2),
             };

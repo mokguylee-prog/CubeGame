@@ -32,7 +32,7 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
         var frame = CubeNotationFrame.GreenFront(cube)!;
         var selected = new List<RubikNotation.Move>();
         var panel = new LayerControlPanel(selected.Add) { Margin = default };
-        panel.Refresh(size, false); panel.SetNotationReference(frame, true);
+        panel.Refresh(size, false); panel.SetNotationReference(frame);
         using var host = new TestHost(panel);
         var window = host.Window;
         try
@@ -49,7 +49,7 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
                 Assert.Equal(frame.ToModel(displayed with { Clockwise = !displayed.Clockwise }), selected.Last());
             }
             Assert.Equal(6 * size, selected.Count);
-            panel.SetNotationReference(CubeNotationFrame.Identity, false);
+            panel.SetNotationReference(CubeNotationFrame.Identity);
             var front = buttons.Single(b => Equals(b.Content, "F"));
             window.MouseDown(ButtonCenter(front, window), MouseButton.Left);
             window.MouseUp(ButtonCenter(front, window), MouseButton.Left);
@@ -328,12 +328,12 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
     }, CancellationToken.None);
 
     [Fact]
-    public Task Rear_views_and_bottom_views_offer_only_hidden_faces_and_rotation_folds_the_preview() => session.Session.Dispatch(() =>
+    public Task Rear_views_and_bottom_views_offer_hidden_faces_and_keep_the_preview_during_rotation() => session.Session.Dispatch(() =>
     {
         var renderer = new CubeRenderer(); var cube = new CubeNxN();
         foreach (var (pitch, yaw) in new[] { (0f, 0f), (0f, MathF.PI), (MathF.PI, 0f), (1.2f, -2.3f) })
         {
-            renderer.ResetView(); renderer.Rotate(pitch, yaw);
+            renderer.ClosePeek(); renderer.ResetView(); renderer.Rotate(pitch, yaw);
             var visible = renderer.MainStickerCenters(1160, 900, cube).Select(p => p.Hit.Face).ToHashSet();
             var targets = renderer.HiddenFaceTargets();
             Assert.Equal(3, targets.Values.Distinct().Count());
@@ -345,8 +345,11 @@ public partial class LayerControlTests(LayerControlTestSession session) : IClass
             var face = renderer.InspectionFaceBounds(1160, 900, cube);
             AssertAttachedHinge(renderer, 1160, 900, cube);
             renderer.Rotate(0, 0.01f);
+            Assert.Equal(target, renderer.PeekFace);
+            Assert.Equal(CubeRenderer.PeekSide.Left, renderer.ExpandedSide);
+            Assert.True(renderer.FaceButtonBounds(1160, 900, cube).ContainsKey(target));
+            renderer.TogglePeek(target);
             Assert.Null(renderer.PeekFace);
-            Assert.Null(renderer.ExpandedSide);
             foreach (var alreadyVisible in visible)
             {
                 if (!renderer.HiddenFaceTargets().Values.Contains(alreadyVisible))

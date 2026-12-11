@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
+using CubeGame.Avalonia.UI;
 
 namespace CubeGame.Avalonia.AI;
 
@@ -9,46 +10,46 @@ namespace CubeGame.Avalonia.AI;
 /// 솔루션 직접 입력 패널 — 왼쪽 하단에 독립 패널로 표시.
 ///
 /// 레이아웃 (패널 기준):
-///   y=  6 : "🔧 솔루션 직접 입력" 제목
-///   y= 30 : 네이티브 TextBox (44px)
-///   y= 80 : 붙여넣기 / 실행 / 지우기 (26px)
-///   y=112 : 파싱/검증 상태 (2줄)
-///   패널 크기: 278 × 140, 하단 26px은 서명 영역으로 남김.
+///   y=  9 : "🔧 솔루션 직접 입력" 제목
+///   y= 35 : 네이티브 TextBox (36px)
+///   y= 79 : 붙여넣기 / 실행 / 지우기 (26px)
+///   y=113 : 파싱/검증 상태 (2줄)
+///   패널 크기: 278 × 148, 보기 조절 아래에 10px 간격으로 배치.
 ///
 /// TextBox와 버튼은 MainWindow.cs의 네이티브 컨트롤로 배치합니다.
 /// </summary>
 public static class SolutionPanelOverlay
 {
-    // ── 패널 영역 (창 높이 기준 상대 계산) ─────────────────────────
-    public static Rect  Panel(int h)    => new(10, h - 166, 278, 140);
+    // ── 왼쪽 조작부와 같은 간격으로 배치 ─────────────────────────
+    public static Rect Panel => new(LeftPanelLayout.Left, LeftPanelLayout.InputTop, LeftPanelLayout.Width, 148);
 
     // TextBox 영역 (네이티브 컨트롤과 픽셀 단위 일치)
-    //   HorizontalAlignment=Left, VerticalAlignment=Bottom
-    //   Top = Panel.Y + 30; bottom margin = 166 - 30 - 44.
-    public const double TextBoxLeft        = 18;
-    public const double TextBoxMarginBottom = 92;
-    public const double TextBoxWidth       = 262;
-    public const double TextBoxHeight      = 44;
+    //   HorizontalAlignment=Left, VerticalAlignment=Top; Top = Panel.Y + 35.
+    public const double TextBoxLeft        = LeftPanelLayout.Left + 9;
+    public const double TextBoxTop         = LeftPanelLayout.InputTop + 35;
+    public const double ButtonsTop         = LeftPanelLayout.InputTop + 79;
+    public const double TextBoxWidth       = LeftPanelLayout.Width - 18;
+    public const double TextBoxHeight      = 36;
 
     // ── 그리기 ──────────────────────────────────────────────────────
     public static void Draw(DrawingContext dc, int w, int h, SolveController solver)
     {
-        var p = Panel(h);
+        var p = Panel;
 
         // 배경 (초록 계열 테두리 → 솔루션 패널 구분)
         dc.DrawRectangle(
             new SolidColorBrush(Color.FromArgb(215, 6, 12, 22)),
             new Pen(new SolidColorBrush(Color.FromArgb(180, 60, 190, 80)), 1.5),
-            p, 10, 10);
+            p, 8, 8);
 
         // 제목 + 표기법 레이블
-        DrawSmallText(dc, "솔루션 직접 입력", p.X + 8, p.Y + 7,
-            Color.FromArgb(230, 110, 230, 110), 12f, bold: true);
-        DrawSmallText(dc, "싱마스터 표기", p.Right - 8 - 80, p.Y + 8,
+        DrawSmallText(dc, "솔루션 직접 입력", p.X + 9, p.Y + 9,
+            Color.FromArgb(255, 255, 255, 255), 13f, bold: true);
+        DrawSmallText(dc, "싱마스터 표기", p.Right - 9 - 80, p.Y + 10,
             Color.FromArgb(160, 140, 200, 255), 9.5f);
 
         // TextBox 구역 배경 힌트 (실제 TextBox는 네이티브 컨트롤)
-        var tbRect = new Rect(p.X + 8, p.Y + 30, p.Width - 16, TextBoxHeight);
+        var tbRect = new Rect(p.X + 9, p.Y + 35, p.Width - 18, TextBoxHeight);
         dc.DrawRectangle(
             new SolidColorBrush(Color.FromArgb(60, 20, 40, 80)),
             new Pen(new SolidColorBrush(Color.FromArgb(80, 70, 130, 220)), 1),
@@ -64,7 +65,7 @@ public static class SolutionPanelOverlay
         if (string.IsNullOrEmpty(status)) return;
 
         var lines = status.Replace("\r\n", "\n").Split('\n');
-        double y = panel.Y + 112;
+        double y = panel.Y + 113;
         for (int i = 0; i < Math.Min(lines.Length, 2); i++)
         {
             var line  = lines[i].Trim();
@@ -74,7 +75,7 @@ public static class SolutionPanelOverlay
             var color = isOk  ? Color.FromArgb(220, 100, 240, 120)
                       : isErr ? Color.FromArgb(220, 255, 130,  80)
                               : Color.FromArgb(200, 190, 210, 250);
-            DrawSmallText(dc, Truncate(line, 40), panel.X + 8, y + i * 13, color, 10.5f);
+            DrawSmallText(dc, Truncate(line, 40), panel.X + 9, y + i * 13, color, 10.5f);
         }
     }
 

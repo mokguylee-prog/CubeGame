@@ -56,27 +56,50 @@ public partial class LayerControlTests
             CubeStateStore.Save(original, new CubeRenderer(), directory);
             CubeSizeStore.Save(size, directory);
 
-            window = new MainWindow(directory);
+            window = new MainWindow(directory) { Width = 1080, Height = 880 };
             window.Show(); window.UpdateLayout();
             Assert.Equal(size, WindowCube(window).Size);
             Assert.Equal(CubeStateCodec.Fingerprint(original), CubeStateCodec.Fingerprint(WindowCube(window)));
             AssertSelectedSize(window, size);
             var group = window.GetVisualDescendants().OfType<ViewPresetPanel>().Single();
             var buttons = group.GetVisualDescendants().OfType<Button>().ToArray();
-            Assert.Equal(5, buttons.Length);
+            Assert.Equal(4, buttons.Length);
+            Assert.DoesNotContain(buttons, button => Equals(button.Content, "큐브 초기화"));
             var auto = buttons.Single(button => Equals(button.Content, "자동 회전: 꺼짐"));
-            var reset = buttons.Single(button => Equals(button.Content, "큐브 초기화"));
-            foreach (var button in new[] { auto, reset })
+            var scramble = window.GetVisualDescendants().OfType<ScramblePanel>().Single();
+            Assert.Equal(25m, scramble.GetVisualDescendants().OfType<NumericUpDown>().First().Value);
+            var reset = scramble.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "큐브 초기화"));
+            foreach (var (button, parent) in new (Button, Control)[] { (auto, group), (reset, scramble) })
             {
-                var topLeft = button.TranslatePoint(default, group)!.Value;
-                Assert.True(topLeft.Y >= 0 && topLeft.Y + button.Bounds.Height <= group.Bounds.Height);
+                var topLeft = button.TranslatePoint(default, parent)!.Value;
+                Assert.True(topLeft.Y >= 0 && topLeft.Y + button.Bounds.Height <= parent.Bounds.Height);
             }
+            var help = window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "해법 도움말 (H)"));
+            var sizes = window.GetVisualDescendants().OfType<CubeSizePanel>().Single();
+            Assert.All(sizes.GetVisualDescendants().OfType<Button>(), button => Assert.Equal(32, button.Bounds.Height));
+            Control[] aligned = [help, sizes, scramble, group];
+            for (int index = 0; index < aligned.Length; index++)
+            {
+                Assert.Equal(10, aligned[index].Bounds.Left);
+                Assert.Equal(278, aligned[index].Bounds.Width);
+                if (index > 0) Assert.Equal(10, aligned[index].Bounds.Top - aligned[index - 1].Bounds.Bottom);
+            }
+            var nudges = window.GetVisualDescendants().OfType<ViewNudgePanel>().Single();
+            Assert.True(group.Bounds.Bottom < nudges.Bounds.Top);
+            Assert.Equal(10, nudges.Bounds.Top - group.Bounds.Bottom);
+            var inputPanel = SolutionPanelOverlay.Panel;
+            Assert.Equal(10, inputPanel.Top - nudges.Bounds.Bottom);
+            Assert.True(inputPanel.Bottom <= window.ClientSize.Height - 26);
+            var input = window.GetVisualDescendants().OfType<TextBox>().Single(text => text.PlaceholderText?.StartsWith("예:") == true);
+            var inputPoint = input.TranslatePoint(default, window)!.Value;
+            Assert.True(inputPanel.Contains(new Rect(inputPoint, input.Bounds.Size)));
             var autoPoint = ButtonCenter(auto, window);
             window.MouseDown(autoPoint, MouseButton.Left); window.MouseUp(autoPoint, MouseButton.Left);
             Assert.Equal("자동 회전: 켜짐", auto.Content);
 
             var resetPoint = ButtonCenter(reset, window);
             window.MouseDown(resetPoint, MouseButton.Left); window.MouseUp(resetPoint, MouseButton.Left);
+            ConfirmCubeReset(window);
             Assert.Equal(size, WindowCube(window).Size);
             Assert.True(CubeVerifier.IsSolved(WindowCube(window)));
             Assert.Equal("자동 회전: 꺼짐", auto.Content);
@@ -111,15 +134,17 @@ public partial class LayerControlTests
             window.Show(); window.UpdateLayout();
             Assert.Equal(3, WindowCube(window).Size);
             CubeSizeStore.Save(size, directory);
-            var reset = window.GetVisualDescendants().OfType<ViewPresetPanel>().Single()
+            var reset = window.GetVisualDescendants().OfType<ScramblePanel>().Single()
                 .GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "큐브 초기화"));
             var point = ButtonCenter(reset, window);
             window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+            ConfirmCubeReset(window);
             Assert.Equal(size, WindowCube(window).Size);
             Assert.True(CubeVerifier.IsSolved(WindowCube(window)));
             AssertSelectedSize(window, size);
             File.Delete(Path.Combine(directory, "last-size"));
             window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+            ConfirmCubeReset(window);
             Assert.Equal(size, WindowCube(window).Size);
             Assert.Equal(size, CubeSizeStore.Load(directory));
         }
@@ -144,10 +169,11 @@ public partial class LayerControlTests
             renderer.ZoomByWheel(4);
             float zoom = renderer.Zoom;
             Assert.NotEqual(1f, zoom);
-            var reset = window.GetVisualDescendants().OfType<ViewPresetPanel>().Single()
+            var reset = window.GetVisualDescendants().OfType<ScramblePanel>().Single()
                 .GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "큐브 초기화"));
             var point = ButtonCenter(reset, window);
             window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+            ConfirmCubeReset(window);
             Assert.True(CubeVerifier.IsSolved(WindowCube(window)));
             Assert.Equal(zoom, renderer.Zoom);
             window.Close(); window = null;
@@ -239,10 +265,11 @@ public partial class LayerControlTests
             Assert.True(placed.Left >= 300 && placed.Right <= view.Bounds.Width - 300);
             Assert.InRange(placed.Center.X, body.Center.X - 2, body.Center.X + 2);
 
-            var reset = window.GetVisualDescendants().OfType<ViewPresetPanel>().Single()
+            var reset = window.GetVisualDescendants().OfType<ScramblePanel>().Single()
                 .GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "큐브 초기화"));
             var point = ButtonCenter(reset, window);
             window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+            ConfirmCubeReset(window);
             Assert.False(warning.IsVisible);
         }
         finally
@@ -266,10 +293,13 @@ public partial class LayerControlTests
             var renderer = (CubeRenderer)typeof(MainWindow).GetField("_renderer", flags)!.GetValue(window)!;
             var panel = window.GetVisualDescendants().OfType<ViewNudgePanel>().Single();
             var panelTopLeft = panel.TranslatePoint(default, window)!.Value;
-            Assert.True(panelTopLeft.X >= 300, "panel stays inside the cube board");
-            Assert.True(panelTopLeft.Y >= 10 + Overlay.ViewDragHint.Length * 13, "panel sits below the drag hint");
+            Assert.Equal(10, panelTopLeft.X);
+            Assert.Equal(516, panelTopLeft.Y);
             var buttons = panel.GetVisualDescendants().OfType<Button>().ToDictionary(b => (ViewNudgePanel.Nudge)b.Tag!);
             Assert.Equal(6, buttons.Count);
+            var expanded = renderer.HiddenFaceTargets().First().Value;
+            renderer.TogglePeek(expanded);
+            renderer.AdvancePeek(1);
             float step = (float)(ViewNudgePanel.StepDegrees * Math.PI / 180);
 
             void Press(ViewNudgePanel.Nudge kind)
@@ -291,6 +321,8 @@ public partial class LayerControlTests
                 Near(expected(y), to.Yx, to.Yy, to.Yz);
                 Near(expected(z), to.Zx, to.Zy, to.Zz);
                 Assert.Equal(1f, renderer.Zoom);
+                Assert.Equal(expanded, renderer.PeekFace);
+                Assert.True(renderer.FaceButtonBounds(1160, 900, WindowCube(window!)).ContainsKey(expanded));
             }
             // 화면 y는 아래로 증가하므로 화면 시계 방향은 세계 Z축 기준 음의 회전입니다.
             Check(ViewNudgePanel.Nudge.Clockwise, v => v.RotateZ(-step));
@@ -323,6 +355,18 @@ public partial class LayerControlTests
 
     private static CubeNxN WindowCube(MainWindow window)
         => (CubeNxN)typeof(MainWindow).GetField("_cube", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+
+    private static void ConfirmCubeReset(MainWindow window, bool confirmed = true)
+    {
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        using var frame = window.CaptureRenderedFrame();
+        var dialog = window.GetVisualDescendants().OfType<CubeResetConfirmation>().Single();
+        var button = dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, confirmed ? "예" : "아니오"));
+        var point = ButtonCenter(button, window);
+        window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+        Assert.Empty(window.GetVisualDescendants().OfType<CubeResetConfirmation>());
+    }
 
     private static void AssertSelectedSize(MainWindow window, int size)
     {

@@ -53,7 +53,6 @@ public partial class CubeRenderer
         if (axis is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(axis));
         if (angle == 0) return;
         CompleteViewTransition();
-        ClosePeek();
         var views = new[] { _viewX, _viewY, _viewZ };
         int a = (axis + 1) % 3, b = (axis + 2) % 3;
         float c = MathF.Cos(angle), s = MathF.Sin(angle);
@@ -67,7 +66,6 @@ public partial class CubeRenderer
     internal void SetViewPreset(CubeViewPreset preset, CubeNotationFrame frame)
     {
         if (!Enum.IsDefined(preset)) throw new ArgumentOutOfRangeException(nameof(preset));
-        ClosePeek();
         CompleteViewTransition();
         if (preset == CubeViewPreset.Reference && frame.IsIdentity) { ResetViewAngle(); return; }
 
